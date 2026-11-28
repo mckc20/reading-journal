@@ -1,7 +1,5 @@
-import { Link } from "react-router-dom";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { buildBookLibraryFilterPath } from "@/components/LinkedMetadata";
 import { cn } from "@/lib/utils";
 
 export function DetailHero({
@@ -36,16 +34,6 @@ export function DetailHero({
       </div>
       <div className="rj-detail-summary">{children}</div>
     </header>
-  );
-}
-
-export function DetailGenreTags({ genres, linked = true }: { genres: string[]; linked?: boolean }) {
-  if (genres.length === 0) return null;
-  return (
-    <div className="rj-detail-tags">
-      {genres.map(genre => linked ? <Link key={genre} to={buildBookLibraryFilterPath("genre", genre)}>{genre}</Link>
-        : <span key={genre}>{genre}</span>)}
-    </div>
   );
 }
 

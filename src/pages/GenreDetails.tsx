@@ -4,13 +4,12 @@ import { sortDirectionLabel, type LibrarySort } from "@/lib/librarySorting";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useId, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BookCheck, BookOpen, BookOpenText, ChevronRight, Star } from "lucide-react";
+import { BookOpen, ChevronRight, Star } from "lucide-react";
 import { DetailHero, DetailStat } from "@/components/redesign/DetailHero";
 import { DetailBack, DetailSheet } from "@/components/redesign/DetailSheet";
-import { ReadingStat, StatRow } from "@/components/redesign/ReadingStat";
 import BookCard from "@/components/BookCard";
 import DetailActionsMenu from "@/components/DetailActionsMenu";
-import { AppHeading } from "@/components/design";
+import { AppHeading, HeadingDescription } from "@/components/design";
 import { GenreIllustration } from "@/components/genres/GenreVisuals";
 import { useBooksContext } from "@/context/BooksContext";
 import { useGenresContext } from "@/context/GenresContext";
@@ -57,7 +56,6 @@ function GenreDetailsContent({ genreId, onClose }: { genreId?: string; onClose: 
   const path = genre ? getGenrePath(genre.id, genres) : [];
   const matchingBooks = useMemo(() => genre ? getBooksForGenreSubtree(books, genre.id, genres) : [], [books, genre, genres]);
   const summary = summarizeGenreBooks(matchingBooks);
-  const toRead = matchingBooks.filter((book) => book.status === "To Read").length;
   const visibleBooks = filterAndSortGenreBooks(matchingBooks, selectedStatuses, sort);
   const subgenres = genre ? genres.filter((item) => item.parent_id === genre.id)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true })) : [];
@@ -84,8 +82,8 @@ function GenreDetailsContent({ genreId, onClose }: { genreId?: string; onClose: 
         actions={<DetailActionsMenu kind="genre" label={genre.name} />}
         artwork={<div className="rj-detail-genre-art"><GenreIllustration slug={slug} /></div>}
       >
-        <div className="space-y-3">
-          <nav className="relative z-10 flex flex-wrap items-center gap-1 text-xs text-muted-foreground sm:text-sm" aria-label="Breadcrumb">
+        <div>
+          <nav className="relative z-10 mb-3 flex flex-wrap items-center gap-1 text-xs text-muted-foreground sm:text-sm" aria-label="Breadcrumb">
             <Link to={libraryGenreFiltersPath} className="rounded hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Genres</Link>
             {path.map((item) => <span key={item.id} className="inline-flex items-center gap-1">
               <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -93,20 +91,15 @@ function GenreDetailsContent({ genreId, onClose }: { genreId?: string; onClose: 
                 <Link to={`/genres/${slugById.get(item.id) ?? item.id}`} className="rounded hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{item.name}</Link>}
             </span>)}
           </nav>
-          <AppHeading level={1} id={headingId} className="rj-detail-title rj-detail-title-italic" info={metadata.description}>{genre.name}</AppHeading>
+          <AppHeading level={1} id={headingId} className="rj-detail-title rj-detail-title-italic">{genre.name}</AppHeading>
+          <HeadingDescription className="mt-4 max-w-prose">{metadata.description}</HeadingDescription>
         </div>
       </DetailHero>
 
       <div className="rj-detail-body rj-genre-detail-body">
-        <section aria-label="Genre stats" className="rj-reading-stats rj-detail-summary-stats">
-          <ReadingStat icon={BookOpen} label="Total books" value={summary.total.toLocaleString()}>
-            <dl className="space-y-2">
-              <StatRow icon={BookOpen} label="Total books" value={summary.total.toLocaleString()} />
-              <StatRow icon={BookCheck} label="Finished" value={summary.finished.toLocaleString()} />
-              <StatRow icon={BookOpenText} label="To Read" value={toRead.toLocaleString()} />
-            </dl>
-          </ReadingStat>
-          <dl>
+        <section aria-label="Genre stats">
+          <dl className="rj-reading-stats rj-detail-summary-stats">
+            <DetailStat icon={BookOpen} label="Total books" value={summary.total.toLocaleString()} />
             <DetailStat icon={Star} label="Average rating" value={summary.averageRating === null ? "No rating" : summary.averageRating.toFixed(2)} />
           </dl>
         </section>

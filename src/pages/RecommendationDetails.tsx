@@ -9,7 +9,8 @@ import { BookCover } from "@/components/reading-journal/BookCover";
 import { EmptyState } from "@/components/reading-journal/EmptyState";
 import { externalBookUrl } from "@/components/redesign/BookDetailAbout";
 import { BookDislikeButton } from "@/components/redesign/BookDislikeButton";
-import { DetailGenreTags, DetailHero } from "@/components/redesign/DetailHero";
+import { DetailGenreTags } from "@/components/redesign/DetailGenreTags";
+import { DetailHero } from "@/components/redesign/DetailHero";
 import { DetailBack, DetailSheet } from "@/components/redesign/DetailSheet";
 import { Button } from "@/components/ui/button";
 import { useAuthorsContext } from "@/context/AuthorsContext";
@@ -110,7 +111,7 @@ function RecommendationBook({ item, onClose }: { item: RecommendationItem; onClo
 
     <div className="rj-detail-body">
       <AboutSection title="About this book" text={item.description} className="rj-detail-description"
-        titleContent={<DetailGenreTags genres={item.genres} linked={false} />} />
+        titleContent={<DetailGenreTags labels={item.genres} />} />
     </div>
   </div>;
 }

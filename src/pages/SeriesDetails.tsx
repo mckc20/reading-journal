@@ -22,7 +22,8 @@ import DetailActionsMenu from "@/components/DetailActionsMenu";
 import DuplicateOptionsDialog, { resolveDuplicateOptions, type DuplicateOptions } from "@/components/DuplicateOptionsDialog";
 import { BookCover } from "@/components/reading-journal/BookCover";
 import { BookDetailTitle } from "@/components/redesign/BookDetailTitle";
-import { DetailGenreTags, DetailHero, DetailStat } from "@/components/redesign/DetailHero";
+import { DetailGenreTags } from "@/components/redesign/DetailGenreTags";
+import { DetailHero, DetailStat } from "@/components/redesign/DetailHero";
 import { SeriesCoverStack } from "@/components/redesign/SeriesCoverStack";
 import { DetailBooks } from "@/components/redesign/DetailBooks";
 import { useDetailJournalEditor } from "@/components/redesign/DetailJournal";
@@ -57,7 +58,6 @@ import {
   getDerivedSeriesStatus,
   getJourneyBookDates,
   getSeriesAuthors,
-  getSeriesGenres,
   getSeriesProgress,
   getSeriesStats,
   sortSeriesBooks,
@@ -299,7 +299,6 @@ function SeriesDetailsContent({ seriesId, onClose }: { seriesId?: string; onClos
   const seriesBookIds = useMemo(() => new Set(seriesBooks.map((book) => book.id)), [seriesBooks]);
   const progress = useMemo(() => getSeriesProgress(seriesBooks), [seriesBooks]);
   const authors = useMemo(() => getSeriesAuthors(seriesVolumes), [seriesVolumes]);
-  const genres = useMemo(() => getSeriesGenres(seriesVolumes), [seriesVolumes]);
   const currentBook = useMemo(() => getCurrentSeriesBook(seriesBooks), [seriesBooks]);
   const derivedStatus = useMemo(() => getDerivedSeriesStatus(seriesBooks), [seriesBooks]);
   const firstVolume = useMemo(() => sortSeriesBooks(seriesBooks)[0] ?? null, [seriesBooks]);
@@ -511,7 +510,7 @@ function SeriesDetailsContent({ seriesId, onClose }: { seriesId?: string; onClos
           className="rj-detail-description"
           title="About this series"
           text={seriesRecord.description}
-          titleContent={<DetailGenreTags genres={genres} linked={!selectedWish} />}
+          titleContent={<DetailGenreTags books={seriesVolumes} />}
         />
 
         {seriesBooks.length > 0 && (

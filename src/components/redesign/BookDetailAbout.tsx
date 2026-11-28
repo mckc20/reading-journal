@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { AboutSection } from "@/components/design";
 import { buildBookLibraryFilterPath, MetadataLink } from "@/components/LinkedMetadata";
-import { formatGenrePathForDisplay, getSelectedGenreTags } from "@/lib/genreTree";
+import { DetailGenreTags } from "./DetailGenreTags";
 import { getCatalogueName, getPublicationYear, type LibraryFilterKey } from "@/lib/libraryBookFilters";
 import { formatPublicationDateForDisplay } from "@/lib/publicationDate";
 import type { Book } from "@/types";
@@ -22,10 +21,6 @@ function MetadataRow({ label, value }: { label: string; value: ReactNode }) {
 }
 
 export function BookDetailAbout({ book }: { book: Book }) {
-  const linkedGenres = getSelectedGenreTags(book.selected_genres ?? []);
-  const genres = linkedGenres.length
-    ? linkedGenres.map(genre => ({ key: genre.id, name: genre.name, label: genre.name }))
-    : (book.genres ?? []).map(name => ({ key: name, name, label: formatGenrePathForDisplay(name) }));
   const publicationYear = getPublicationYear(book);
   const isWishlist = book.status === "Wishlist";
   const catalogue = isWishlist ? getCatalogueName(book.metadata_source) : undefined;
@@ -59,10 +54,7 @@ export function BookDetailAbout({ book }: { book: Book }) {
 
   return <div>
     <AboutSection className="rj-detail-description" title="About this book" text={book.description}
-      titleContent={<div className="rj-detail-tags">
-        {genres.map(genre => isWishlist ? <span key={genre.key}>{genre.label}</span>
-          : <Link key={genre.key} to={buildBookLibraryFilterPath("genre", genre.name)}>{genre.label}</Link>)}
-      </div>} />
+      titleContent={<DetailGenreTags book={book} />} />
     {details.some(Boolean) && <details className="rj-detail-metadata">
       <summary>More book details</summary>
       <dl>{details}</dl>

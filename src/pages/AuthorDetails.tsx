@@ -14,7 +14,8 @@ import DetailActionsMenu from "@/components/DetailActionsMenu";
 import DuplicateOptionsDialog, { resolveDuplicateOptions, type DuplicateOptions } from "@/components/DuplicateOptionsDialog";
 import { BookDetailTitle } from "@/components/redesign/BookDetailTitle";
 import { BookHighlights } from "@/components/redesign/BookHighlights";
-import { DetailGenreTags, DetailHero } from "@/components/redesign/DetailHero";
+import { DetailGenreTags } from "@/components/redesign/DetailGenreTags";
+import { DetailHero } from "@/components/redesign/DetailHero";
 import { DetailBooks } from "@/components/redesign/DetailBooks";
 import { useDetailJournalEditor } from "@/components/redesign/DetailJournal";
 import { DetailBack, DetailSheet } from "@/components/redesign/DetailSheet";
@@ -60,26 +61,6 @@ function AuthorPhoto({ name, photoUrl }: { name: string; photoUrl?: string | nul
       ) : getAuthorInitials(name)}
     </div>
   );
-}
-
-function getTopValues(values: Array<string | null | undefined>, limit: number): string[] {
-  const counts = new Map<string, { value: string; count: number }>();
-
-  values.forEach((rawValue) => {
-    const value = rawValue?.trim();
-    if (!value) return;
-    const key = value.toLocaleLowerCase();
-    const current = counts.get(key);
-    counts.set(key, {
-      value: current?.value ?? value,
-      count: (current?.count ?? 0) + 1,
-    });
-  });
-
-  return Array.from(counts.values())
-    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, undefined, { sensitivity: "base", numeric: true }))
-    .slice(0, limit)
-    .map((item) => item.value);
 }
 
 const authorDetailLabel = "Author details";
@@ -156,10 +137,6 @@ function AuthorDetailsContent({ authorId, onClose }: { authorId?: string; onClos
   const authorVolumes = useMemo(() => [...authorBooks, ...authorWishes], [authorBooks, authorWishes]);
   const authorSeries = useMemo(() => buildSeriesGroups(authorVolumes, series), [authorVolumes, series]);
   const genreBooks = wishlistView ? authorWishes : authorBooks;
-  const authorGenres = useMemo(
-    () => getTopValues(genreBooks.flatMap((book) => book.genres ?? []), 6),
-    [genreBooks],
-  );
   const authorRankings = useMemo(() => getBookRankings(authorBooks, journalEntries), [authorBooks, journalEntries]);
   const loading = authorsLoading || booksLoading || journalEntriesLoading || seriesLoading;
   const journalEditor = useDetailJournalEditor("Author", !loading && !editOpen && !wishlistView && user ? author?.id : undefined);
@@ -294,7 +271,7 @@ function AuthorDetailsContent({ authorId, onClose }: { authorId?: string; onClos
           className="rj-detail-description"
           title="About this author"
           text={bio}
-          titleContent={<DetailGenreTags genres={authorGenres} linked={!wishlistView} />}
+          titleContent={<DetailGenreTags books={genreBooks} limit={6} />}
         />
 
         <DetailBooks books={authorVolumes} />
