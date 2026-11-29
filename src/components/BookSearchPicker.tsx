@@ -1,8 +1,7 @@
 import { useMemo, type Ref } from "react";
-import { Search } from "lucide-react";
 import { BookCover } from "@/components/reading-journal/BookCover";
 import { BookStatus } from "@/components/reading-journal/BookStatus";
-import { Input } from "@/components/ui/input";
+import { SearchPickerInput, searchPickerResultsClassName, searchPickerRowClassName } from "@/components/ui/search-picker";
 import type { BookStatus as BookStatusValue } from "@/types";
 
 interface BookSearchEntry {
@@ -31,16 +30,12 @@ export function BookSearchPicker({ books, selected, query, onQueryChange, onTogg
     : sortedBooks;
 
   return <div className="min-w-0 space-y-2">
-    <div className="relative">
-      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-      <Input ref={searchRef} type="search" aria-label="Search books" placeholder="Search by title or author" value={query}
-        disabled={disabled} onChange={event => onQueryChange(event.target.value)}
-        onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} className="min-w-0 pl-9" />
-    </div>
+    <SearchPickerInput inputRef={searchRef} aria-label="Search books" placeholder="Search by title or author" value={query}
+      disabled={disabled} onChange={event => onQueryChange(event.target.value)} />
     {results.length > 0 ? <ul aria-label={needle ? "Book search results" : "Available books"}
-      className="max-h-[min(12rem,45dvh)] min-w-0 overflow-y-auto rounded-lg border bg-popover p-1 shadow-sm">
+      className={searchPickerResultsClassName}>
       {results.map(book => <li key={book.id}>
-        <label className="flex min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-muted">
+        <label className={searchPickerRowClassName}>
           <input type="checkbox" className="size-[18px] shrink-0 accent-primary" disabled={disabled}
             checked={selected.has(book.id)} onChange={event => onToggle(book.id, event.target.checked)} />
           <BookCover src={book.cover} title={book.title} className="w-8 shrink-0" decorative />

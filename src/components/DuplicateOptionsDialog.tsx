@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -85,7 +86,8 @@ export default function DuplicateOptionsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle info="Choose which related content should be copied.">{selectedCount === undefined ? `Duplicate this ${kind}?` : selectedCount === 1 ? `Duplicate selected ${kind}?` : `Duplicate ${selectionLabel(kind, selectedCount)}?`}</DialogTitle>
+          <DialogTitle>{selectedCount === undefined ? `Duplicate this ${kind}?` : selectedCount === 1 ? `Duplicate selected ${kind}?` : `Duplicate ${selectionLabel(kind, selectedCount)}?`}</DialogTitle>
+          <DialogDescription>Choose which related content should be copied.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

@@ -58,7 +58,7 @@ export function DetailBooks({ books, series = false }: {
 
   return (
     <section id="books" ref={sectionRef} aria-labelledby={titleId} className="min-w-0 space-y-4 scroll-mt-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-col items-start gap-3 md:flex-row md:flex-wrap md:items-end md:justify-between">
         <h2 id={titleId}>Books</h2>
         {books.length > 0 && (
           <LibrarySortingControls

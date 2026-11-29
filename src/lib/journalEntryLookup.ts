@@ -2,21 +2,28 @@ import { withJournalMedia } from "@/lib/journalMedia";
 import {
   authorJournalEntryToJournalEntry,
   bookJournalEntryToJournalEntry,
+  formatJournalDate,
+  getJournalEntryTypeLabel,
+  getManualJournalEntryRecord,
   seriesJournalEntryToJournalEntry,
   sortJournalEntries,
+  standaloneJournalEntryToJournalEntry,
   type JournalTimelineEntry,
 } from "@/lib/journal";
-import { bookJournalHref, entityJournalHref, extractJournalEntryPublicIds } from "@/lib/journalLinks";
+import { bookJournalHref, entityJournalHref, extractJournalEntryPublicIds, journalHrefForPublicId, type JournalLinkTarget } from "@/lib/journalLinks";
+import { noteMarkdownToText } from "@/lib/noteFormatting";
 import type {
   AuthorJournalEntryRecord,
   BookJournalEntryRecord,
   SeriesJournalEntryRecord,
+  StandaloneJournalEntryRecord,
 } from "@/types";
 
 export type ResolvedJournalEntry =
   | { source: "book_note"; record: BookJournalEntryRecord; href: string }
   | { source: "series_note"; record: SeriesJournalEntryRecord; href: string }
-  | { source: "author_note"; record: AuthorJournalEntryRecord; href: string };
+  | { source: "author_note"; record: AuthorJournalEntryRecord; href: string }
+  | { source: "standalone_note"; record: StandaloneJournalEntryRecord; href: string };
 
 export interface JournalBacklink {
   entry: JournalTimelineEntry;
@@ -46,23 +53,39 @@ function uniqueEntriesByPublicId(entries: JournalTimelineEntry[]): JournalTimeli
 }
 
 export function getJournalEntryPublicId(entry: JournalTimelineEntry): string | null {
-  if (entry.source === "book_note") return entry.bookJournalEntry.public_id ?? null;
-  if (entry.source === "series_note") return entry.seriesJournalEntry.public_id ?? null;
-  if (entry.source === "author_note") return entry.authorJournalEntry.public_id ?? null;
-  return null;
+  return entry.source === "generated_book_event" ? null : getManualJournalEntryRecord(entry).public_id ?? null;
+}
+
+export function journalEntryLinkTarget(entry: JournalTimelineEntry): JournalLinkTarget | null {
+  if (entry.source === "generated_book_event") return null;
+  const record = getManualJournalEntryRecord(entry);
+  const publicId = record.public_id;
+  if (!publicId) return null;
+
+  const content = noteMarkdownToText(record.content).replace(/\s+/g, " ");
+  const preview = content.length > 90 ? `${content.slice(0, 87).trim()}...` : content;
+  return {
+    id: entry.id,
+    publicId,
+    label: `${getJournalEntryTypeLabel(entry)} · ${formatJournalDate(record.entry_date)}`,
+    description: [record.page_start ? `p. ${record.page_start}` : null, preview].filter(Boolean).join(" · "),
+    href: journalHrefForPublicId(publicId),
+  };
 }
 
 export async function resolveJournalEntryByPublicId(publicId: string): Promise<ResolvedJournalEntry | null> {
   const { supabase } = await import("./supabase");
-  const [bookResult, seriesResult, authorResult] = await Promise.all([
+  const [bookResult, seriesResult, authorResult, standaloneResult] = await Promise.all([
     supabase.from("book_journal").select("*").eq("public_id", publicId).maybeSingle(),
     supabase.from("series_journal").select("*").eq("public_id", publicId).maybeSingle(),
     supabase.from("author_journal").select("*").eq("public_id", publicId).maybeSingle(),
+    supabase.from("standalone_journal").select("*").eq("public_id", publicId).maybeSingle(),
   ]);
 
   if (bookResult.error) throw errorToJournalEntryLookupError(bookResult.error);
   if (seriesResult.error) throw errorToJournalEntryLookupError(seriesResult.error);
   if (authorResult.error) throw errorToJournalEntryLookupError(authorResult.error);
+  if (standaloneResult.error) throw errorToJournalEntryLookupError(standaloneResult.error);
 
   if (bookResult.data) {
     const record = (await withJournalMedia("book_note", [bookResult.data as BookJournalEntryRecord]))[0];
@@ -91,6 +114,12 @@ export async function resolveJournalEntryByPublicId(publicId: string): Promise<R
     };
   }
 
+  if (standaloneResult.data) {
+    const [record] = await withJournalMedia("standalone_note", [standaloneResult.data as StandaloneJournalEntryRecord]);
+    const params = new URLSearchParams({ tab: "standalone", entry: record.id });
+    return { source: "standalone_note", record, href: `/library/journal?${params}` };
+  }
+
   return null;
 }
 
@@ -112,10 +141,7 @@ export function buildJournalBacklinks(
 }
 
 function entryContent(entry: JournalTimelineEntry): string {
-  if (entry.source === "book_note") return entry.bookJournalEntry.content;
-  if (entry.source === "series_note") return entry.seriesJournalEntry.content;
-  if (entry.source === "author_note") return entry.authorJournalEntry.content;
-  return "";
+  return entry.source === "generated_book_event" ? "" : getManualJournalEntryRecord(entry).content;
 }
 
 export async function fetchAllJournalEntriesForLinking(): Promise<JournalTimelineEntry[]> {
@@ -123,15 +149,20 @@ export async function fetchAllJournalEntriesForLinking(): Promise<JournalTimelin
   const { fetchAllSeriesJournalEntryRecords } = await import("@/lib/seriesJournal");
   const { fetchAllAuthorJournalEntryRecords } = await import("@/lib/authorJournal");
 
-  const [bookEntries, seriesEntries, authorEntries] = await Promise.all([
-    fetchAllBookJournalEntryRecords({ includeReplies: true }),
-    fetchAllSeriesJournalEntryRecords({ includeReplies: true }),
-    fetchAllAuthorJournalEntryRecords({ includeReplies: true }),
+  const { fetchStandaloneJournalEntries } = await import("@/lib/standaloneJournal");
+
+  const options = { includeReplies: true, includeMedia: false };
+  const [bookEntries, seriesEntries, authorEntries, standaloneEntries] = await Promise.all([
+    fetchAllBookJournalEntryRecords(options),
+    fetchAllSeriesJournalEntryRecords(options),
+    fetchAllAuthorJournalEntryRecords(options),
+    fetchStandaloneJournalEntries(options),
   ]);
 
   return sortJournalEntries([
     ...bookEntries.map(bookJournalEntryToJournalEntry),
     ...seriesEntries.map(seriesJournalEntryToJournalEntry),
     ...authorEntries.map(authorJournalEntryToJournalEntry),
+    ...standaloneEntries.map(standaloneJournalEntryToJournalEntry),
   ]);
 }

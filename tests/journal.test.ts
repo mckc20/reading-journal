@@ -9,6 +9,8 @@ import {
   buildGeneratedBookJournalEntries,
   buildGeneratedAuthorJournalEntries,
   buildGeneratedSeriesJournalEntries,
+  getJournalEntryTypeLabel,
+  isThoughtJournalEntry,
   seriesJournalToJournalEntries,
   seriesJournalEntryToJournalEntry,
   sortJournalEntries,
@@ -97,7 +99,7 @@ function makeAuthorJournalEntryRecord(overrides: Partial<AuthorJournalEntryRecor
 test("maps book note labels to journal entry types", () => {
   assert.equal(bookJournalEntryLabelToJournalEntryType("note"), "thought");
   assert.equal(bookJournalEntryLabelToJournalEntryType("quote"), "passage");
-  assert.equal(bookJournalEntryLabelToJournalEntryType("review"), "thought");
+  assert.equal(bookJournalEntryLabelToJournalEntryType("review"), "review");
 });
 
 test("adapts a book note into the shared journal entry shape", () => {
@@ -138,7 +140,7 @@ test("adapts multiple book journalEntries without changing the source records", 
 
   assert.deepEqual(
     bookJournalToJournalEntries(journalEntries).map((entry) => entry.type),
-    ["thought", "passage", "thought"],
+    ["thought", "passage", "review"],
   );
   assert.equal(journalEntries[1].label, "quote");
 });
@@ -270,11 +272,25 @@ test("sorts journalEntries, passages, and reviews together for a shared timeline
   assert.deepEqual(
     sortJournalEntries(entries).map((entry) => [entry.sourceId, entry.type]),
     [
-        ["new-review", "thought"],
+      ["new-review", "review"],
       ["middle-passage", "passage"],
         ["old-note", "thought"],
     ],
   );
+});
+
+test("classifies tagged book, series, and author entries as reviews", () => {
+  const entries = [
+    bookJournalEntryToJournalEntry(makeBookJournalEntryRecord({ label: "quote", tags: [" #Review "] })),
+    seriesJournalEntryToJournalEntry(makeSeriesJournalEntryRecord({ tags: ["REVIEW"] })),
+    authorJournalEntryToJournalEntry(makeAuthorJournalEntryRecord({ tags: ["#review"] })),
+  ];
+  for (const entry of entries) {
+    assert.equal(entry.type, "review");
+    assert.equal(getJournalEntryTypeLabel(entry), "Review");
+    assert.equal(isThoughtJournalEntry(entry), false);
+  }
+  assert.equal(bookJournalEntryLabelToJournalEntryType("quote", ["#reviewing"]), "passage");
 });
 
 test("builds generated book journal entries from existing book and reading log data", () => {

@@ -1,9 +1,9 @@
 import JournalEntryMediaContent from "@/components/JournalEntryMediaContent";
+import { JournalEntryTagLink } from "@/components/JournalEntryTagLink";
 import QuoteBlock, { ClosingQuoteMark } from "@/components/QuoteBlock";
-import { Badge } from "@/components/ui/badge";
-import { getJournalEntryTags, type JournalTimelineEntry } from "@/lib/journal";
+import { formatJournalDate, getJournalEntryTags, getManualJournalEntryRecord, type JournalTimelineEntry } from "@/lib/journal";
 import { visibleJournalTags } from "@/lib/journalTags";
-import { renderNoteMarkdownToHtml } from "@/lib/noteFormatting";
+import { noteMarkdownToText } from "@/lib/noteFormatting";
 import { cn } from "@/lib/utils";
 import { useMemo, type ReactNode } from "react";
 
@@ -15,26 +15,12 @@ interface JournalEntryCardProps {
   showTags?: boolean;
 }
 
-export function formatJournalDate(value: string): string {
-  const dateValue = value.includes("T") ? value : `${value}T00:00:00`;
-  return new Date(dateValue).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
 export function JournalEntryDate({ date }: { date: string }) {
   return <time dateTime={date} className="mb-2 block text-xs text-muted-foreground">{formatJournalDate(date)}</time>;
 }
 
 export function JournalEntryExcerpt({ markdown, quote = false }: { markdown: string; quote?: boolean }) {
-  const text = useMemo(() => {
-    const template = document.createElement("template");
-    const html = renderNoteMarkdownToHtml(markdown);
-    template.innerHTML = html.replace(/<br\s*\/?>|<\/(?:p|li|h[1-6]|pre|blockquote)>/gi, "$&\n");
-    return template.content.textContent?.replace(/[^\S\n]+/g, " ").replace(/\n\s*\n/g, "\n").trim();
-  }, [markdown]);
+  const text = useMemo(() => noteMarkdownToText(markdown), [markdown]);
 
   if (!text) return null;
   return (
@@ -61,39 +47,27 @@ export function JournalEntryReadButton({ date, onRead }: {
 
 function titleForEntry(entry: JournalTimelineEntry): ReactNode {
   if (entry.source === "generated_book_event") return entry.label;
-  const isReviewEntry =
-    entry.source === "book_note" &&
-    (entry.bookJournalEntry.label === "review" ||
-      getJournalEntryTags(entry).some((tag) => tag.toLocaleLowerCase() === "review"));
-  if (entry.source === "book_note" && isReviewEntry && entry.relatedBookTitle) {
+  if (entry.type !== "review") return "";
+  if (entry.source === "book_note" && entry.relatedBookTitle) {
     return (
       <>
         Review of <span className="font-serif italic">{entry.relatedBookTitle}</span>
       </>
     );
   }
-  return "";
+  return "Review";
 }
 
 function contentForEntry(entry: JournalTimelineEntry): string {
-  if (entry.source === "generated_book_event") return entry.description ?? "";
-  if (entry.source === "book_note") return entry.bookJournalEntry.content;
-  if (entry.source === "series_note") return entry.seriesJournalEntry.content;
-  return entry.authorJournalEntry.content;
+  return entry.source === "generated_book_event" ? entry.description ?? "" : getManualJournalEntryRecord(entry).content;
 }
 
 function attributionForEntry(entry: JournalTimelineEntry): string | null {
-  if (entry.source === "book_note") return entry.bookJournalEntry.attribution ?? null;
-  if (entry.source === "series_note") return entry.seriesJournalEntry.attribution ?? null;
-  if (entry.source === "author_note") return entry.authorJournalEntry.attribution ?? null;
-  return null;
+  return entry.source === "generated_book_event" ? null : getManualJournalEntryRecord(entry).attribution ?? null;
 }
 
 function mediaForEntry(entry: JournalTimelineEntry) {
-  if (entry.source === "book_note") return entry.bookJournalEntry.media ?? [];
-  if (entry.source === "series_note") return entry.seriesJournalEntry.media ?? [];
-  if (entry.source === "author_note") return entry.authorJournalEntry.media ?? [];
-  return [];
+  return entry.source === "generated_book_event" ? [] : getManualJournalEntryRecord(entry).media ?? [];
 }
 
 export default function JournalEntryCard({ entry, date, onRead, actions, showTags = true }: JournalEntryCardProps) {
@@ -145,9 +119,7 @@ export default function JournalEntryCard({ entry, date, onRead, actions, showTag
       {showTags && tags.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-1">
           {tags.map((tag) => (
-            <Badge key={tag} variant="outline" className="text-[0.7rem]">
-              {tag}
-            </Badge>
+            <JournalEntryTagLink key={tag} tag={tag} entityType={entry.entityType} badge />
           ))}
         </div>
       )}

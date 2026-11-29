@@ -2,9 +2,8 @@ import type { AppLayoutOutletContext } from "@/components/AppLayout";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
 import { Outlet, useLocation, useNavigate, useNavigation, useOutletContext } from "react-router-dom";
-import { SlidingIndicator } from "@/components/ui/sliding-indicator";
 import { getLibraryTab, librarySorts, libraryTabs, type LibrarySort } from "@/lib/libraryTabs";
-import "./library-navigation.css";
+import { CollectionTabList } from "./CollectionTabList";
 import "./library-preview.css";
 
 const LibraryPresentation = createContext<{
@@ -39,17 +38,8 @@ export function LibraryTabs({ children, pendingPath }: { children: ReactNode; pe
           <header className="rj-redesign rj-library-heading" data-library-header>
             <h1>Library</h1>
           </header>
-          <div className="rj-redesign">
-            <Tabs.List className="rj-library-collections rj-tab-track" aria-label="Library collections">
-              <SlidingIndicator activeSelector="[data-highlighted]" />
-              {libraryTabs.map(({ label, to }) => (
-                <Tabs.Trigger key={to} value={to} data-highlighted={highlighted.to === to || undefined}>
-                  <span>{label}</span>
-                  <span className="rj-library-tab-label-width" aria-hidden="true">{label}</span>
-                </Tabs.Trigger>
-              ))}
-            </Tabs.List>
-          </div>
+          <CollectionTabList label="Library collections"
+            tabs={libraryTabs.map(({ label, to }) => ({ label, value: to }))} highlighted={highlighted.to} />
         </>}
         <Tabs.Content value={tab.to} {...(collectionPage ? { role: "presentation", "aria-labelledby": undefined, tabIndex: undefined } : {})}>{children}</Tabs.Content>
       </Tabs.Root>

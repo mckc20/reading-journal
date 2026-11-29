@@ -23,6 +23,11 @@
 .rj-library-collections [role="tab"][data-highlighted] { font-weight: 600; }
 .rj-library-collections [role="tab"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
+@media (max-width: 479px) {
+  .rj-journal-tab-layout .rj-library-collections { gap: 4px; }
+  .rj-journal-tab-layout .rj-library-collections [role="tab"] { padding-inline: 8px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .rj-library-collections > .rj-tab-indicator {
     transition: transform 280ms cubic-bezier(.22, .61, .36, 1), width 280ms cubic-bezier(.22, .61, .36, 1);

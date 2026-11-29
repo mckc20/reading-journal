@@ -34,7 +34,6 @@ export default function ReportJournalEntryPreview({ entry }: { entry: ReportJour
         <div>
           {entry.label === 'quote' ? (
             <QuoteBlock
-              className="gap-x-2"
               markClassName="text-muted-foreground/40"
               attribution={entry.attribution ? <span className="font-serif italic">- {entry.attribution}</span> : null}
             >

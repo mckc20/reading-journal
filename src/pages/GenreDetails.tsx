@@ -135,10 +135,12 @@ function GenreDetailsContent({ genreId, onClose }: { genreId?: string; onClose: 
                 triggerClassName="w-[9.75rem]"
                 onChange={(value) => setSelectedStatuses((current) => !value ? [] : current.includes(value as BookStatus)
                   ? current.filter((status) => status !== value) : [...current, value as BookStatus])} />
-              <LibrarySortingControls nativeMenu sort={sort}
-                options={genreSortOptions.map((option) => ({ ...option, directionLabel: sortDirectionLabel(option.bookSort, option.value === "title" ? "asc" : "desc") }))}
-                directionLabel={sortDirectionLabel(genreSortOptions.find((option) => option.value === sort)!.bookSort, sort === "title" ? "asc" : "desc")}
-                onSortChange={(value) => setSort(value as GenreBookSort)} />
+              <div className="max-md:order-first">
+                <LibrarySortingControls nativeMenu sort={sort}
+                  options={genreSortOptions.map((option) => ({ ...option, directionLabel: sortDirectionLabel(option.bookSort, option.value === "title" ? "asc" : "desc") }))}
+                  directionLabel={sortDirectionLabel(genreSortOptions.find((option) => option.value === sort)!.bookSort, sort === "title" ? "asc" : "desc")}
+                  onSortChange={(value) => setSort(value as GenreBookSort)} />
+              </div>
             </div>
           </div>
           <LibraryFilterChips chips={selectedStatuses.map((status) => ({ label: `Status: ${status}`, onRemove: () => setSelectedStatuses((current) => current.filter((value) => value !== status)) }))} onClear={() => setSelectedStatuses([])} />

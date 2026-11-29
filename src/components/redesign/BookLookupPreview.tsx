@@ -48,7 +48,7 @@ export function BookLookupPreview({ onLookup, onScanISBN, onApply, onBusyChange 
     } catch { if (request === sequence.current) setError('Scanning couldn’t start. You can type the ISBN instead.'); }
     finally { if (request === sequence.current) { setBusy(false); onBusyChange(false); } }
   }
-  return <section className="rj-book-lookup" aria-label="Find book details">
+  return <section className="rj-book-lookup rj-form-options-box" aria-label="Find book details">
     <BookLookupModeSwitch mode={mode} onChange={value => { reset(); setMode(value); setQuery(''); }} />
     {mode === 'isbn' && <Button type="button" variant="outline" className="rj-lookup-scan" disabled={!onScanISBN || busy} onClick={() => void scan()}><ScanBarcode aria-hidden="true" />Scan ISBN barcode</Button>}
     <Label htmlFor={`${id}-query`} className="sr-only">{mode === 'isbn' ? 'ISBN to look up' : 'Book title to search'}</Label>

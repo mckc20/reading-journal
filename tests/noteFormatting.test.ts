@@ -62,6 +62,15 @@ test("renders custom reading journal callouts", () => {
   assert.match(html, /This mattered\./);
 });
 
+test("renders spoiler callouts as closed disclosures with formatted content", () => {
+  const html = renderNoteMarkdownToHtml("Before the spoiler.\n\n> [!spoiler]\n> A **secret**.\n\nAfter the spoiler.");
+
+  assert.match(html, /<details class="journal-callout journal-callout-spoiler" data-callout="spoiler">/);
+  assert.match(html, /<summary[^>]*>.*>Reveal<.*>Hide<.*<\/summary>/);
+  assert.match(html, /<div class="journal-callout-body"><p>A <strong>secret<\/strong>\.<\/p>\s*<\/div><\/details>/);
+  assert.match(html, /<\/details>\s*<p>After the spoiler\.<\/p>/);
+});
+
 test("renders callout icons without svg path elements", () => {
   const html = renderNoteMarkdownToHtml([
     "> [!note]\n> Hi",

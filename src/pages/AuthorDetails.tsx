@@ -9,6 +9,7 @@ import {
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { NotebookPen } from "lucide-react";
 import AddAuthorDialog from "@/components/AddAuthorDialog";
+import { AuthorPhoto } from "@/components/AuthorPhoto";
 import { AboutSection } from "@/components/design";
 import DetailActionsMenu from "@/components/DetailActionsMenu";
 import DuplicateOptionsDialog, { resolveDuplicateOptions, type DuplicateOptions } from "@/components/DuplicateOptionsDialog";
@@ -30,7 +31,6 @@ import {
   buildAuthorSummaries,
   findAuthorSummary,
   getBooksByAuthor,
-  getAuthorInitials,
 } from "@/lib/authorShelf";
 import { buildAuthorAttachment } from "@/lib/chatAttachments";
 import { fetchAllBookJournalEntryRecords } from "@/lib/bookJournal";
@@ -50,17 +50,6 @@ function getErrorMessage(error: unknown, fallback: string): string {
     return String((error as { message: unknown }).message);
   }
   return fallback;
-}
-
-function AuthorPhoto({ name, photoUrl }: { name: string; photoUrl?: string | null }) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  return (
-    <div className="rj-detail-portrait" aria-hidden="true">
-      {photoUrl && photoUrl !== failedUrl ? (
-        <img src={photoUrl} alt="" className="size-full object-cover" onError={() => setFailedUrl(photoUrl)} />
-      ) : getAuthorInitials(name)}
-    </div>
-  );
 }
 
 const authorDetailLabel = "Author details";
@@ -232,7 +221,7 @@ function AuthorDetailsContent({ authorId, onClose }: { authorId?: string; onClos
         titleId={headingId}
         color={heroColor}
         navigation={back}
-        artwork={<AuthorPhoto name={author.name} photoUrl={author.photo_url} />}
+        artwork={<AuthorPhoto name={author.name} photoUrl={author.photo_url} className="rj-detail-portrait" />}
         actions={
           <DetailActionsMenu
             kind="author"

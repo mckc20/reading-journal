@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef, useState, type ComponentType, type KeyboardEvent, type SVGProps } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type SVGProps } from "react";
 import {
   Bold,
   CircleAlert,
@@ -6,20 +6,17 @@ import {
   Heading,
   Italic,
   Link,
-  List,
-  ListOrdered,
   Lightbulb,
   MessageSquarePlus,
   Minus,
-  Pencil,
   Quote,
-  Eye,
   Star,
 } from "lucide-react";
 import FormattedNoteContent from "@/components/FormattedNoteContent";
 import JournalEntryLinkPicker from "@/components/JournalEntryLinkPicker";
 import JournalEntryMediaContent from "@/components/JournalEntryMediaContent";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
 import {
   applyJournalEntryLinkToMarkdown,
@@ -36,7 +33,6 @@ interface MarkdownEditorProps {
   id?: string;
   value: string;
   placeholder?: string;
-  minHeightClassName?: string;
   media?: JournalEntryMediaItem[];
   entryLinkTargets?: JournalLinkTarget[];
   onChange: (value: string) => void;
@@ -74,6 +70,7 @@ const CALLOUT_OPTIONS: Array<{ type: NoteCalloutType; label: string; Icon: Callo
   { type: "favorite", label: "Favorite", Icon: Star },
   { type: "spoiler", label: "Spoiler", Icon: CircleAlert },
 ];
+const writingSurfaceClassName = "min-h-36 rounded-xl bg-card p-4 text-base leading-6 md:text-sm";
 
 function selectedLines(value: string, selection: SelectionRange) {
   const lineStart = value.lastIndexOf("\n", Math.max(selection.start - 1, 0)) + 1;
@@ -87,17 +84,12 @@ function selectedLines(value: string, selection: SelectionRange) {
   };
 }
 
-function stripListMarker(line: string): string {
-  return line.replace(/^(\s*)(?:[-*]\s+|\d+\.\s+)/, "$1");
-}
-
 const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function MarkdownEditor({
   id,
   value,
   placeholder,
-  minHeightClassName = "min-h-56",
   media = [],
-  entryLinkTargets = [],
+  entryLinkTargets,
   onChange,
   onBlur,
 }, ref) {
@@ -107,6 +99,20 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
   const [calloutMenuOpen, setCalloutMenuOpen] = useState(false);
   const [entryLinkPickerOpen, setEntryLinkPickerOpen] = useState(false);
   const [activeMarkdownLink, setActiveMarkdownLink] = useState<MarkdownLinkRange | null>(null);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || CSS.supports("field-sizing", "content")) return;
+
+    const resizeToContent = () => {
+      textarea.style.height = "auto";
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    };
+
+    resizeToContent();
+    window.addEventListener("resize", resizeToContent);
+    return () => window.removeEventListener("resize", resizeToContent);
+  }, [mode, value]);
 
   function currentSelection(): SelectionRange {
     const textarea = textareaRef.current;
@@ -197,22 +203,6 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
     });
   }
 
-  function toggleBulletList() {
-    transformSelectedLines((line, _index, lines) => {
-      const allBullets = lines.every((item) => item.trim() === "" || /^\s*[-*]\s+/.test(item));
-      if (allBullets) return stripListMarker(line);
-      return line.trim() ? line.replace(/^(\s*)/, "$1- ") : line;
-    });
-  }
-
-  function toggleNumberedList() {
-    transformSelectedLines((line, index, lines) => {
-      const allNumbered = lines.every((item) => item.trim() === "" || /^\s*\d+\.\s+/.test(item));
-      if (allNumbered) return stripListMarker(line);
-      return line.trim() ? line.replace(/^(\s*)/, `$1${index + 1}. `) : line;
-    });
-  }
-
   function cycleHeading() {
     transformSelectedLines((line) => {
       const match = line.match(/^(#{1,3})\s+(.*)$/);
@@ -293,8 +283,36 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
   }
 
   return (
-    <div className="rounded-md border bg-surface">
-      <div className="rj-markdown-toolbar flex flex-wrap items-center justify-between gap-2 border-b p-2">
+    <div>
+      {mode === "preview" ? (
+        <div className={writingSurfaceClassName}>
+          {value.trim() ? (
+            media.length > 0 ? (
+              <JournalEntryMediaContent markdown={value} media={media} interactiveLinks={false} />
+            ) : (
+              <FormattedNoteContent markdown={value} interactiveLinks={false} />
+            )
+          ) : (
+            <p className="text-muted-foreground">{placeholder}</p>
+          )}
+        </div>
+      ) : (
+        <Textarea
+          id={id}
+          ref={textareaRef}
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+          onSelect={currentSelection}
+          onKeyUp={currentSelection}
+          onClick={currentSelection}
+          onBlur={onBlur}
+          onKeyDown={handleKeyDown}
+          className={cn("journal-writing-input block resize-none border-0 shadow-none focus-visible:ring-2", writingSurfaceClassName)}
+        />
+      )}
+
+      <div className="rj-markdown-toolbar flex flex-wrap items-center gap-2 py-2">
         <div className="flex flex-wrap items-center gap-1">
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Bold" title="Bold" onMouseDown={(event) => event.preventDefault()} onClick={() => wrapSelection("**", "**", "bold text")}>
             <Bold className="h-4 w-4" />
@@ -304,12 +322,6 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
           </Button>
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Heading" title="Heading" onMouseDown={(event) => event.preventDefault()} onClick={cycleHeading}>
             <Heading className="h-4 w-4" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Bullet list" title="Bullet list" onMouseDown={(event) => event.preventDefault()} onClick={toggleBulletList}>
-            <List className="h-4 w-4" />
-          </Button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Numbered list" title="Numbered list" onMouseDown={(event) => event.preventDefault()} onClick={toggleNumberedList}>
-            <ListOrdered className="h-4 w-4" />
           </Button>
           <Button type="button" variant="ghost" size="icon-sm" aria-label="Quote" title="Quote" onMouseDown={(event) => event.preventDefault()} onClick={toggleQuote}>
             <Quote className="h-4 w-4" />
@@ -367,45 +379,17 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
             )}
           </div>
         </div>
-        <div className="flex rounded-md border bg-background p-0.5">
-          <Button type="button" variant={mode === "edit" ? "secondary" : "ghost"} size="sm" onClick={() => setMode("edit")}>
-            <Pencil className="h-3.5 w-3.5" />
-            Edit
-          </Button>
-          <Button type="button" variant={mode === "preview" ? "secondary" : "ghost"} size="sm" onClick={() => setMode("preview")}>
-            <Eye className="h-3.5 w-3.5" />
-            Preview
-          </Button>
-        </div>
-      </div>
-
-      {mode === "preview" ? (
-        <div className={cn("px-3 py-3 text-sm leading-6", minHeightClassName)}>
-          {value.trim() ? (
-            media.length > 0 ? (
-              <JournalEntryMediaContent markdown={value} media={media} interactiveLinks={false} />
-            ) : (
-              <FormattedNoteContent markdown={value} interactiveLinks={false} />
-            )
-          ) : (
-            <p className="text-muted-foreground">{placeholder}</p>
-          )}
-        </div>
-      ) : (
-        <Textarea
-          id={id}
-          ref={textareaRef}
-          value={value}
-          placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
-          onSelect={currentSelection}
-          onKeyUp={currentSelection}
-          onClick={currentSelection}
-          onBlur={onBlur}
-          onKeyDown={handleKeyDown}
-          className={cn("resize-y border-0 bg-transparent text-sm leading-6 shadow-none focus-visible:ring-0", minHeightClassName)}
+        <SegmentedControl
+          className="rj-markdown-mode"
+          label="Editor mode"
+          value={mode}
+          options={[
+            { value: "edit", label: "Edit" },
+            { value: "preview", label: "Preview" },
+          ]}
+          onChange={setMode}
         />
-      )}
+      </div>
     </div>
   );
 });
