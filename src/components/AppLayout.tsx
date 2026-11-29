@@ -1,4 +1,5 @@
 import LoadingDialog from "@/components/LoadingDialog";
+import LoadingIndicator from "@/components/LoadingIndicator";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link, matchPath, UNSAFE_LocationContext, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router-dom";
 import {
@@ -9,7 +10,7 @@ import {
   Library,
   Menu,
   MessageSquare,
-  NotebookPen,
+  Feather,
   Settings,
   Sparkles,
   UserRound,
@@ -68,7 +69,7 @@ export interface AddBookDialogLaunchOptions {
   onCreated?: (book: Book, coverWarning?: string) => void;
 }
 
-type AddJournalEntryLaunchOptions = Pick<ComponentProps<typeof AddJournalEntryDialog>, "entity" | "initialBookId" | "initialTags" | "onSaved">;
+type AddJournalEntryLaunchOptions = Pick<ComponentProps<typeof AddJournalEntryDialog>, "entity" | "initialBookId" | "initialTags" | "focusContent" | "onSaved">;
 
 const phoneLayout = "(max-width: 767px)";
 const reducedMotion = "(prefers-reduced-motion: reduce)";
@@ -115,7 +116,7 @@ type NavLink = {
 const primaryNavLinks: NavLink[] = [
   { to: "/", label: "Home", icon: Home },
   { to: "/library", label: "Library", icon: Library },
-  { to: "/library/journal", label: "Journal", icon: NotebookPen },
+  { to: "/library/journal", label: "Journal", icon: Feather },
   { to: "/statistics", label: "Insights", icon: BarChart3 },
   { to: "/profile", label: "Profile", icon: UserRound },
 ];
@@ -141,6 +142,7 @@ function AppLayoutContent() {
   const navigationType = useNavigationType();
   const detailLabel = getDetailLabel(location.pathname);
   const [isPhone, setIsPhone] = useState(() => window.matchMedia(phoneLayout).matches);
+  const useNativePageTransition = !isPhone && supportsPageTransition();
   const detailOverlayOpen = Boolean(detailLabel) && isPhone;
   const detailPages = useRef<DetailPage[]>([]);
   const lastPage = useRef<AppPage | null>(null);
@@ -267,18 +269,18 @@ function AppLayoutContent() {
     document.body.scrollTop = 0;
   }, [detailOverlayOpen, location.pathname, underlay]);
 
-  // Reserve the browser's crossfade for navigation links. Older engines still ease in the incoming page.
+  // Animate only the incoming content on phones so the fixed navigation stays live.
   useLayoutEffect(() => {
     const previousPath = previousTransitionPath.current;
     previousTransitionPath.current = location.pathname;
-    if (supportsPageTransition() || window.matchMedia(reducedMotion).matches ||
+    if (useNativePageTransition || window.matchMedia(reducedMotion).matches ||
         !transitionsBetweenPages(previousPath, location.pathname)) return;
     const motion = mainRef.current?.animate([{ opacity: .55 }, { opacity: 1 }], {
       duration: 250,
       easing: "cubic-bezier(.22, .61, .36, 1)",
     });
     return () => motion?.cancel();
-  }, [location.pathname]);
+  }, [location.pathname, useNativePageTransition]);
 
   useLayoutEffect(() => {
     // Portalled dialogs and menus inherit the same colors as the signed-in UI.
@@ -331,9 +333,12 @@ function AppLayoutContent() {
           {mainPage && (
             <UNSAFE_LocationContext.Provider value={{ location: mainPage.location, navigationType: mainPage.navigationType }}>
               <a className="rj-skip-link" href="#app-content">Skip to content</a>
-              <AppHeader pathname={mainPage.location.pathname} addLauncher={mainIsMessages ? addLauncher : undefined} />
+              <AppHeader pathname={mainPage.location.pathname} useNativePageTransition={useNativePageTransition}
+                addLauncher={mainIsMessages ? addLauncher : undefined} />
               <main ref={mainRef} id="app-content" tabIndex={-1} className={cn("rj-transition-page", mainIsMessages ? "rj-app-messages" : "rj-app-content")}>
-                {mainPage.outlet}
+                <Suspense fallback={<LoadingIndicator variant="page" />}>
+                  {mainPage.outlet}
+                </Suspense>
               </main>
               {!mainIsMessages && (
                 <div className="rj-floating-add">{addLauncher}</div>
@@ -462,10 +467,14 @@ function DetailOverlay({ detail, active }: { detail: DetailPage; active: boolean
   );
 }
 
-function AppHeader({ pathname, addLauncher }: { pathname: string; addLauncher?: ReactNode }) {
+function AppHeader({ pathname, addLauncher, useNativePageTransition }: {
+  pathname: string;
+  addLauncher?: ReactNode;
+  useNativePageTransition: boolean;
+}) {
   const activeRoute = getPrimaryRoute(pathname);
   const isLibrary = Boolean(getLibraryTab(pathname));
-  const transitionTo = (to: string) => supportsPageTransition() && !window.matchMedia(reducedMotion).matches && transitionsBetweenPages(pathname, to);
+  const transitionTo = (to: string) => useNativePageTransition && !window.matchMedia(reducedMotion).matches && transitionsBetweenPages(pathname, to);
   const more = (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>

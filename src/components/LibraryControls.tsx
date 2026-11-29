@@ -161,7 +161,7 @@ export function LibrarySortingControls({ sort, options, directionLabel, onSortCh
 
 export function LibraryFilterChips({ chips, onClear }: {
   chips: Array<{ label: string; onRemove: () => void }>;
-  onClear: () => void;
+  onClear?: () => void;
 }) {
   if (!chips.length) return null;
   return (
@@ -174,7 +174,7 @@ export function LibraryFilterChips({ chips, onClear }: {
           </button>
         </Badge>
       ))}
-      <Button type="button" variant="ghost" size="sm" onClick={onClear}>Clear filters</Button>
+      {onClear && <Button type="button" variant="ghost" size="sm" onClick={onClear}>Clear filters</Button>}
     </div>
   );
 }

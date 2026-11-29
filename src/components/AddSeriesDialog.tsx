@@ -221,6 +221,7 @@ export default function AddSeriesDialog({ open, onOpenChange, onCloseAutoFocus, 
       <CreationDialogContent
         title={initialSeries ? "Edit series" : "Add book series"}
         description={initialSeries ? "Update the series details shown in your library." : "Create a series entry with a description and optional banner image."}
+        showDescriptionInfo={Boolean(initialSeries)}
         icon={Layers}
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -266,7 +267,7 @@ export default function AddSeriesDialog({ open, onOpenChange, onCloseAutoFocus, 
 
               <section className="min-w-0 space-y-3">
                 <AppHeading level={4} as="h2" className="font-semibold"
-                  info="Search for books, drag by the handle, edit volume numbers, or remove books from this series.">
+                  info={initialSeries ? "Search for books, drag by the handle, edit volume numbers, or remove books from this series." : undefined}>
                   Books in this series
                 </AppHeading>
                 <SeriesBooksEditor

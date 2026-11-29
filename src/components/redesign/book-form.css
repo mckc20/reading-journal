@@ -39,12 +39,6 @@
 .rj-book-tag-input { display: flex; gap: 8px; }
 .rj-book-tag-input > input { min-width: 0; }
 .rj-book-tag-input > button, .rj-lookup-query > button, .rj-lookup-scan { min-height: 44px; }
-.rj-book-lookup { display: grid; gap: 12px; padding: 18px; background: var(--rj-warm, var(--surface-sunken)); border-radius: 18px; min-width: 0; }
-.rj-lookup-modes { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.rj-lookup-modes legend { font-size: 13px; font-weight: 500; margin-bottom: 10px; }
-.rj-lookup-modes label { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 44px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; }
-.rj-lookup-modes label:has(input:checked) { background: var(--rj-rose-light); border-color: var(--rj-rose-light); }
-.rj-lookup-modes input { accent-color: var(--ring); }
 .rj-lookup-query { display: flex; gap: 8px; min-width: 0; }
 .rj-lookup-query > input { min-width: 0; flex: 1; height: 44px; background: var(--surface); }
 .rj-lookup-scan { width: 100%; background: var(--surface); }

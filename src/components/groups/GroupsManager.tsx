@@ -2410,7 +2410,8 @@ export function GroupsManager() {
       <Dialog open={noteImportMessage !== null} onOpenChange={(open) => !open && setNoteImportMessage(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle info="Choose where this shared entry should be saved.">Add journal entry to library</DialogTitle>
+            <DialogTitle>Add journal entry to library</DialogTitle>
+            <DialogDescription className="sr-only">Choose where this shared entry should be saved.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2">

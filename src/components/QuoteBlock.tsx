@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
@@ -12,8 +12,16 @@ interface QuoteBlockProps {
   markClassName?: string;
 }
 
+const defaultQuoteMarkClassName = "font-serif text-4xl font-semibold leading-none text-primary";
+const QuoteMarkStyleContext = createContext(defaultQuoteMarkClassName);
+
 export function ClosingQuoteMark() {
-  return <span data-quote-closing aria-hidden="true">{"\u2060”"}</span>;
+  const markClassName = useContext(QuoteMarkStyleContext);
+  return (
+    <span data-quote-closing aria-hidden="true" className={cn(markClassName, "relative top-0.5 ms-1.5 align-middle leading-[0]")}>
+      {"\u2060”"}
+    </span>
+  );
 }
 
 export default function QuoteBlock({
@@ -46,20 +54,11 @@ export default function QuoteBlock({
     );
   }, [children]);
 
-  const quotationMarkClassName = cn(
-    "font-serif text-4xl font-semibold leading-none text-primary",
-    markClassName,
-  );
+  const quotationMarkClassName = cn(defaultQuoteMarkClassName, markClassName);
 
   return (
-    <figure className={cn("grid grid-cols-[2.25rem_1fr] gap-x-3", className)}>
-      <div aria-hidden="true" className="flex justify-center">
-        <span
-          className={quotationMarkClassName}
-        >
-          “
-        </span>
-      </div>
+    <figure className={cn("grid grid-cols-[max-content_minmax(0,1fr)] gap-x-1.5", className)}>
+      <span aria-hidden="true" className={quotationMarkClassName}>“</span>
       <div className="min-w-0">
         <blockquote
           ref={contentRef}
@@ -68,8 +67,10 @@ export default function QuoteBlock({
             contentClassName,
           )}
         >
-          {children}
-          {closingMarkTarget && createPortal(<ClosingQuoteMark />, closingMarkTarget)}
+          <QuoteMarkStyleContext.Provider value={quotationMarkClassName}>
+            {children}
+            {closingMarkTarget && createPortal(<ClosingQuoteMark />, closingMarkTarget)}
+          </QuoteMarkStyleContext.Provider>
         </blockquote>
         {(attribution || actions) && (
           <figcaption

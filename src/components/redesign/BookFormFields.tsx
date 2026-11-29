@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { BookLookupMode } from './bookFormTypes';
+import { FormRadioOptions } from './FormRadioOptions';
 
 export function RequiredBookFieldLabel({ htmlFor, text }: { htmlFor: string; text: string }) {
   return (
@@ -19,17 +20,9 @@ export function BookLookupModeSwitch({ mode, onChange, disabled }: {
   onChange: (mode: BookLookupMode) => void;
   disabled?: boolean;
 }) {
-  const id = useId();
   return (
-    <fieldset className="rj-lookup-modes" disabled={disabled}>
-      <legend>Search by</legend>
-      {(['isbn', 'title'] as const).map(value => (
-        <label key={value}>
-          <input type="radio" name={id} checked={mode === value} onChange={() => onChange(value)} />
-          {value === 'isbn' ? 'ISBN' : 'Book title'}
-        </label>
-      ))}
-    </fieldset>
+    <FormRadioOptions legend="Search by" value={mode} onChange={onChange} disabled={disabled}
+      options={[{ value: 'isbn', label: 'ISBN' }, { value: 'title', label: 'Book title' }]} />
   );
 }
 

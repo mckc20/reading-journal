@@ -30,6 +30,7 @@ export default function AddAuthorDialog({
       <CreationDialogContent
         title={isEditing ? "Edit author" : "Add Author"}
         description={isEditing ? "Update the author details shown in your library." : "Create an author profile in your library."}
+        showDescriptionInfo={isEditing}
         icon={UserRound}
         onCloseAutoFocus={onCloseAutoFocus}
       >

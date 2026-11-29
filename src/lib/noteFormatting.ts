@@ -120,6 +120,19 @@ renderer.blockquote = function blockquote(token) {
   }
 
   const body = callout.markdown ? renderMarkdownWithoutSanitizing(callout.markdown) : "";
+  if (callout.type === "spoiler" && body) {
+    return [
+      '<details class="journal-callout journal-callout-spoiler" data-callout="spoiler">',
+      '<summary class="journal-callout-title" data-callout-title="spoiler">',
+      iconForCallout("spoiler"),
+      '<span>Spoiler</span>',
+      '<span class="journal-spoiler-toggle"><span class="journal-spoiler-reveal">Reveal</span><span class="journal-spoiler-hide">Hide</span></span>',
+      '</summary>',
+      `<div class="journal-callout-body">${body}</div>`,
+      '</details>',
+    ].join("");
+  }
+
   return [
     `<aside class="journal-callout journal-callout-${callout.type}" data-callout="${callout.type}">`,
     `<div class="journal-callout-title" data-callout-title="${callout.type}">${iconForCallout(callout.type)}<span>${titleForCallout(callout.type)}</span></div>`,
@@ -174,6 +187,7 @@ function sanitizeRenderedHtml(html: string): string {
       "aside",
       "blockquote",
       "br",
+      "details",
       "div",
       "em",
       "h1",
@@ -194,6 +208,7 @@ function sanitizeRenderedHtml(html: string): string {
       "polygon",
       "rect",
       "strong",
+      "summary",
       "text",
       "ul",
     ],
@@ -241,6 +256,18 @@ export function renderNoteMarkdownToHtml(markdown: string): string {
   if (!normalized) return "";
 
   return sanitizeRenderedHtml(autolinkPlainWebUrls(renderMarkdownWithoutSanitizing(normalized)));
+}
+
+export function noteMarkdownToText(markdown: string, { includeSpoilers = false } = {}): string {
+  const template = document.createElement("template");
+  const html = renderNoteMarkdownToHtml(markdown);
+  template.innerHTML = html.replace(/<br\s*\/?>|<\/(?:p|li|h[1-6]|pre|blockquote|details)>/gi, "$&\n");
+  template.content.querySelectorAll(".journal-spoiler-toggle").forEach((toggle) => toggle.remove());
+  if (!includeSpoilers) {
+    template.content.querySelectorAll("details.journal-callout-spoiler > .journal-callout-body")
+      .forEach((body) => body.remove());
+  }
+  return (template.content.textContent ?? "").replace(/[^\S\n]+/g, " ").replace(/\n\s*\n/g, "\n").trim();
 }
 
 export function noteMarkdownToEditorHtml(markdown: string): string {

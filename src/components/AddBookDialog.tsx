@@ -857,6 +857,7 @@ export default function AddBookDialog({
         fitVisualViewport={Boolean(onCreated)}
         title={editBook ? "Edit book" : "Add book"}
         description={description}
+        showDescriptionInfo={Boolean(editBook)}
         icon={BookOpen}
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -864,7 +865,7 @@ export default function AddBookDialog({
           <ScrollArea key={copyIndex} className="rj-creation-book-scroll">
             <div className="rj-creation-book-fields rj-book-form-fields">
               {!initialBook && (
-                <section className="rj-book-lookup" aria-label="Find book details">
+                <section className="rj-book-lookup rj-form-options-box" aria-label="Find book details">
                   <BookLookupModeSwitch
                     mode={importMethod}
                     onChange={handleImportMethodChange}

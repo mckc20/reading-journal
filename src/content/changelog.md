@@ -3,7 +3,7 @@
 Notable updates to the reading journal. Very small maintenance changes are omitted.
 
 ## 2026-10-18 - Monthly wrap-ups and a refreshed library
-Version: `2026-10-18-wrap-ups-and-library-updates`
+Version: `2026-10-18-wrap-ups-and-library-updates-journal-refresh`
 Summary: Revisit your reading with saved monthly wrap-ups, enjoy a consistent book design, and explore the latest Discover, Wishlist, and library improvements.
 
 - Your reading, remembered
@@ -23,6 +23,12 @@ Summary: Revisit your reading with saved monthly wrap-ups, enjoy a consistent bo
   Library menus share consistent checkmarks and Select icons. Series now support Grid and List views, confirmation buttons reflect the selected count, and deleting a series optionally deletes its linked books with an unchecked-by-default checkbox.
 - More complete book editing
   Change a book's status in Edit mode and find publication year, format, source, and ISBN in the collapsible Secondary Information section.
+- Find and organize journal entries
+  Browse Books, Authors, Series, and Standalone entries. Search your writing, filter by type or saved status, and keep tag filters active when you switch tabs. Tap a tag to filter or press and hold it to rename it, change which entries use it, or delete it.
+- A more flexible journal editor
+  Write a standalone entry or link it to a book, author, or series. The editor suggests existing tags, supports links to other entries, and keeps photos and captions with an entry when you change its linked book. Attached notes open in a pop-up, and spoiler boxes can be revealed and hidden.
+- Clearer navigation and favorites
+  The mobile bottom bar stays visible while Home or Library loads. Desktop navigation stays at the top, and favorite series appear first with a heart on their cover stack.
 
 ## 2026-09-18 - Library Select mode
 Version: `2026-09-18-library-select-mode`

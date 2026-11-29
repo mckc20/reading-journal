@@ -95,7 +95,8 @@ export default function Series() {
   const needle = query.trim().toLocaleLowerCase();
   const visibleEntries = groups
     .filter(group => `${group.name} ${getSeriesAuthors(group).join(", ")}`.toLocaleLowerCase().includes(needle))
-    .map(group => ({ id: group.seriesId, title: group.name, books: group.books }));
+    .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)))
+    .map(group => ({ id: group.seriesId, title: group.name, books: group.books, favorite: group.isFavorite }));
   const hasGroups = groups.length > 0;
 
   function clearFilters() {

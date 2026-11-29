@@ -69,13 +69,15 @@ export function sortJournalMedia(media: JournalEntryMediaItem[] = []): JournalEn
 }
 
 export function sourceForJournalEntryRecord(record: {
+  id?: string;
   book_id?: string;
   series_id?: string;
   author_id?: string;
 }): ManualJournalEntrySource {
   if (record.book_id) return "book_note";
   if (record.series_id) return "series_note";
-  return "author_note";
+  if (record.author_id) return "author_note";
+  return "standalone_note";
 }
 
 function mediaErrorToError(error: unknown): Error {

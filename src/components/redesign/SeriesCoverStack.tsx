@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Heart } from "lucide-react";
 import { BookCover } from "@/components/reading-journal/BookCover";
 import { useBookHeroColor } from "@/hooks/useDominantImageColor";
 import { cn } from "@/lib/utils";
@@ -13,22 +13,25 @@ export interface SeriesCoverBook {
   status?: BookStatus;
 }
 
-export function SeriesCoverStack({ books, className, fallback, showPaused, frameless }: {
+export function SeriesCoverStack({ books, className, fallback, showPaused, frameless, compact, favorite }: {
   books: readonly SeriesCoverBook[];
   className?: string;
   fallback?: SeriesCoverBook;
   showPaused?: boolean;
   frameless?: boolean;
+  compact?: boolean;
+  favorite?: boolean;
 }) {
   const covers = books.filter(book => book.cover_url).slice(0, frameless ? 5 : 3);
   if (covers.length === 0 && fallback?.cover_url) covers.push(fallback);
-  const color = useBookHeroColor(frameless ? undefined : covers[0]?.cover_url);
+  const color = useBookHeroColor(frameless || compact ? undefined : covers[0]?.cover_url);
   const coverStrip = frameless && covers.length > 1;
+  const favoriteBadge = favorite && <Heart className="rj-series-card-favorite" role="img" aria-label="Favorite series" />;
 
   return (
-    <div className={cn("rj-series-cover-stack", frameless && "rj-series-cover-stack--frameless", className)}
-      data-cover-count={covers.length} aria-hidden={!coverStrip || undefined}
-      style={!frameless && covers.length ? { "--book-detail-hero-color": color } as CSSProperties : undefined}>
+    <div className={cn("rj-series-cover-stack", frameless && "rj-series-cover-stack--frameless", compact && "rj-series-cover-stack--compact", className)}
+      data-cover-count={covers.length} aria-hidden={(!coverStrip && !favorite) || undefined}
+      style={!frameless && !compact && covers.length ? { "--book-detail-hero-color": color } as CSSProperties : undefined}>
       <div className="rj-series-cover-mat"
         tabIndex={coverStrip ? 0 : undefined}
         role={coverStrip ? "region" : undefined}
@@ -49,8 +52,14 @@ export function SeriesCoverStack({ books, className, fallback, showPaused, frame
                   paused={showPaused && index === 0 && book.status === "Paused"} />
               </div>
             ))}
+            {favoriteBadge}
           </div>
-        ) : <BookOpen size={38} strokeWidth={1.2} />}
+        ) : (
+          <>
+            <BookOpen size={compact ? 22 : 38} strokeWidth={1.2} aria-hidden="true" />
+            {favoriteBadge}
+          </>
+        )}
       </div>
     </div>
   );

@@ -51,6 +51,7 @@ export interface NormalizedBookJournalEntryRecordFields {
 
 export interface UpdateBookJournalEntryRecordInput extends BookJournalEntryRecordFieldsInput {
   noteId: string;
+  bookId?: string;
 }
 
 function normalizePageValue(
@@ -202,7 +203,7 @@ export async function fetchBookJournalEntryRecords(bookId: string): Promise<Book
 }
 
 export async function fetchAllBookJournalEntryRecords(
-  options: { includeReplies?: boolean } = {},
+  options: { includeReplies?: boolean; includeMedia?: boolean } = {},
 ): Promise<BookJournalEntryRecord[]> {
   const { supabase } = await import("./supabase");
   let query = supabase
@@ -214,7 +215,8 @@ export async function fetchAllBookJournalEntryRecords(
   const { data, error } = await query;
 
   if (error) throw bookJournalEntryErrorToError(error);
-  return sortBookJournalEntryRecords(await withJournalMedia("book_note", (data ?? []) as BookJournalEntryRecord[]));
+  const records = (data ?? []) as BookJournalEntryRecord[];
+  return sortBookJournalEntryRecords(options.includeMedia === false ? records : await withJournalMedia("book_note", records));
 }
 
 export async function createBookJournalEntryRecord(
@@ -247,13 +249,14 @@ export async function updateBookJournalEntryRecord(
   input: UpdateBookJournalEntryRecordInput,
 ): Promise<BookJournalEntryRecord> {
   const { supabase } = await import("./supabase");
-  const payload = normalizeBookJournalEntryRecordFields(input);
+  const payload = {
+    ...normalizeBookJournalEntryRecordFields(input),
+    ...(input.bookId !== undefined ? { book_id: input.bookId } : {}),
+    updated_at: new Date().toISOString(),
+  };
   let { data, error } = await supabase
     .from("book_journal")
-    .update({
-      ...payload,
-      updated_at: new Date().toISOString(),
-    })
+    .update(payload)
     .eq("id", input.noteId)
     .select()
     .single();
@@ -262,10 +265,7 @@ export async function updateBookJournalEntryRecord(
     const { tags: _tags, ...payloadWithoutTags } = payload;
     const retry = await supabase
       .from("book_journal")
-      .update({
-        ...payloadWithoutTags,
-        updated_at: new Date().toISOString(),
-      })
+      .update(payloadWithoutTags)
       .eq("id", input.noteId)
       .select()
       .single();

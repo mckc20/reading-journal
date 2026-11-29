@@ -3,7 +3,6 @@
   --font-body: 'DM Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --app-header-height: 82px;
   --app-bottom-nav-space: calc(80px + env(safe-area-inset-bottom));
-  overscroll-behavior-y: contain;
   scroll-padding-block: var(--app-header-height) var(--app-bottom-nav-space);
 }
 
@@ -75,22 +74,18 @@
 .rj-app-home-title { font-size: 1.75rem; }
 .rj-app-home-shelves { display: grid; grid-template-columns: minmax(0, 1fr); }
 
-.rj-app--library {
-  --app-header-height: 0px;
-  --app-bottom-nav-space: calc(80px + env(safe-area-inset-bottom));
-}
-/* Give Safari a solid fixed top edge to extend into its browser chrome. */
-.rj-app--library .rj-app-header-wrap {
-  min-height: max(8px, env(safe-area-inset-top));
-  pointer-events: none;
-}
-.rj-app--library .rj-navigation { pointer-events: auto; }
-.rj-app--library .rj-app-header { display: block; min-height: 0; margin: 0; border: 0; }
-.rj-app--library .rj-app-content { padding-top: 0; }
 .rj-app--library .rj-navigation a { min-width: 42px; }
 .rj-app-navigation-menu { max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
 
 @media (max-width: 767px) {
+  .rj-app-theme { overscroll-behavior-y: contain; }
+  .rj-app--library { --app-header-height: 0px; }
+  /* Give Safari a solid fixed top edge to extend into its browser chrome. */
+  .rj-app--library .rj-app-header-wrap { min-height: max(8px, env(safe-area-inset-top)); pointer-events: none; }
+  .rj-app--library .rj-navigation { pointer-events: auto; }
+  .rj-app--library .rj-app-header { display: block; min-height: 0; margin: 0; border: 0; }
+  .rj-app--library .rj-app-content { padding-top: 0; }
+
   .rj-app--detail {
     background: var(--surface-sunken);
   }
@@ -108,6 +103,11 @@
 
 @media (min-width: 768px) {
   .rj-app-theme { --app-header-height: 150px; --app-bottom-nav-space: 0px; }
+  /* Clip wide content inside the app and leave the document's wheel scrolling native. */
+  .rj-app { overflow-x: clip; }
+  .rj-app--library { --app-header-height: 82px; }
+  .rj-app--library .rj-app-header { display: flex; justify-content: center; }
+  .rj-app--library .rj-navigation.rj-tab-track { margin: 0; }
   .rj-app .rj-app-header { grid-template-rows: 68px auto; }
   .rj-app .rj-navigation.rj-tab-track { position: relative; bottom: auto; }
   .rj-app-content { padding: 32px 28px 72px; }
@@ -122,12 +122,4 @@
 @media (min-width: 1024px) {
   .rj-app-theme { --app-header-height: 82px; }
   .rj-app .rj-app-header { grid-template-rows: auto; }
-}
-
-@media (min-width: 768px) {
-  .rj-app--library .rj-navigation.rj-tab-track {
-    position: fixed;
-    inset: auto 0 calc(12px + env(safe-area-inset-bottom));
-    margin: auto;
-  }
 }

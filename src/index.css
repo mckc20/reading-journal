@@ -245,6 +245,7 @@
     --rating: oklch(0.69 0.12 78);
     --search-highlight: oklch(0.89 0.09 92 / 0.72);
     --quote: oklch(0.46 0.07 222);
+    --journal-accent: #6c666e;
     --note: var(--sage-moss);
     --insight: oklch(0.56 0.08 72);
     --heatmap-1: var(--sage-hint);
@@ -305,6 +306,7 @@
     --rating: oklch(0.78 0.12 78);
     --search-highlight: oklch(0.62 0.08 92 / 0.55);
     --quote: oklch(0.74 0.06 222);
+    --journal-accent: #e8a8c0;
     --note: var(--sage-mint);
     --insight: oklch(0.76 0.08 72);
     --heatmap-1: color-mix(in oklch, var(--sage-evergreen) 55%, var(--surface));
@@ -325,13 +327,13 @@
   * {
     @apply border-border outline-ring/50;
     }
-  html,
-  body {
-    /* Keep overflow from moving the page; shelves can still scroll themselves.
-       clip also preserves sticky headers without adding a scroll container. */
-    overflow-x: clip;
-    /* Prevent edge bounce from pulling the navigation bars with the page. */
-    overscroll-behavior-y: none;
+  @media (max-width: 767px) {
+    html,
+    body {
+      /* Keep the viewport steady while swiping shelves on phones. */
+      overflow-x: clip;
+      overscroll-behavior-y: none;
+    }
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -417,15 +419,27 @@
   }
 
   .journal-markdown blockquote {
-    @apply border-l-2 border-note/55 pl-4 text-foreground;
+    @apply border-l-2 pl-4 text-foreground;
+    border-left-color: var(--journal-accent);
   }
 
   .journal-markdown a {
-    @apply text-primary underline underline-offset-4 transition-colors hover:text-primary/80;
+    @apply underline underline-offset-4;
+  }
+
+  .journal-markdown a,
+  .journal-backlink {
+    @apply transition-colors;
+    color: var(--journal-accent);
+  }
+
+  .journal-markdown a:hover,
+  .journal-backlink:hover {
+    color: color-mix(in oklch, var(--journal-accent) 78%, var(--foreground));
   }
 
   .journal-markdown .journal-internal-link {
-    @apply inline-flex max-w-full items-baseline align-baseline text-note underline underline-offset-4 transition-colors hover:text-note/75;
+    @apply inline-flex max-w-full items-baseline align-baseline;
   }
 
   .journal-markdown .journal-internal-link-title {
@@ -433,7 +447,7 @@
   }
 
   .journal-markdown .journal-internal-link-icon {
-    @apply h-3 w-3 shrink-0 translate-y-px text-note/80;
+    @apply h-3 w-3 shrink-0 translate-y-px;
   }
 
   .journal-markdown hr {
@@ -474,6 +488,14 @@
     float: left;
     height: 0;
     pointer-events: none;
+  }
+
+  @media (max-width: 767px), (pointer: coarse) {
+    /* Keep editable journal text large enough to avoid Safari's focus zoom. */
+    textarea.journal-writing-input,
+    .inline-journal-editor[contenteditable="true"] {
+      font-size: max(16px, 1rem);
+    }
   }
 
   .journal-markdown .journal-callout-note {
@@ -522,6 +544,27 @@
 
   .journal-markdown .journal-callout-spoiler {
     @apply border-red-500/25 bg-red-500/10;
+  }
+
+  .journal-markdown .journal-callout-spoiler > summary {
+    @apply mb-0 cursor-pointer list-none rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+  }
+
+  .journal-markdown .journal-callout-spoiler > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .journal-markdown .journal-callout-spoiler[open] > .journal-callout-body {
+    @apply mt-2;
+  }
+
+  .journal-markdown .journal-spoiler-toggle {
+    @apply ml-auto rounded-full border border-current px-2.5 py-0.5 text-xs font-medium;
+  }
+
+  .journal-markdown details.journal-callout-spoiler:not([open]) > summary .journal-spoiler-hide,
+  .journal-markdown details.journal-callout-spoiler[open] > summary .journal-spoiler-reveal {
+    display: none;
   }
 
   .journal-markdown .journal-callout-spoiler .journal-callout-icon {
