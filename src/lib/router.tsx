@@ -122,6 +122,7 @@ export const router = createBrowserRouter([
           pageRoute("/reading-history", () => import("@/pages/ReadingHistory")),
           pageRoute("/wrap-ups", () => import("@/pages/WrapUps")),
           pageRoute("/wrap-ups/:monthKey", () => import("@/pages/WrapUps")),
+          pageRoute("/goals-plans", () => import("@/pages/GoalsPlans")),
           pageRoute("/messages", () => import("@/pages/Groups")),
           { path: "/discover/recommendations", element: <Navigate to={recommendationShelfPath} replace /> },
           { path: "/recommendations", element: <Navigate to={recommendationShelfPath} replace /> },

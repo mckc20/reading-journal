@@ -3,13 +3,19 @@ import { Link, useNavigate } from "react-router-dom";
 import { BookOpen, RefreshCw } from "lucide-react";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import ReadingProgressDialog, { type ReadingProgressMode } from "@/components/ReadingProgressDialog";
+import { GoalDetailsCard, PlanDetailsCard } from "@/components/reading-commitments/CommitmentDetails";
 import { BookShelf, ReadingBookCard, type HomeBook } from "@/components/redesign/HomeCards";
 import { QuickProgress } from "@/components/redesign/RedesignHome";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/reading-journal";
+import { useAuth } from "@/context";
 import { useBooksContext } from "@/context/BooksContext";
 import { useRecommendations } from "@/context/RecommendationsContext";
 import { useDetailSectionAnchor } from "@/hooks/useDetailSectionAnchor";
+import { useLocalToday } from "@/hooks/useLocalToday";
+import { useReadingCommitments } from "@/hooks/useReadingCommitments";
+import { useShelfDrag } from "@/hooks/useShelfDrag";
+import { getHomeCommitments } from "@/lib/readingCommitmentCards";
 import { recommendationCandidateKey, recommendationDetailPath } from "@/lib/recommendationIdentity";
 import type { Book } from "@/types";
 
@@ -65,16 +71,48 @@ function toHomeBook(book: Book): HomeBook {
   };
 }
 
-function HomeSection({ id, title, children, sectionRef }: { id: string; title: string; children: ReactNode; sectionRef?: Ref<HTMLElement> }) {
+function HomeSection({ id, title, children, sectionRef, headingRef }: {
+  id: string; title: string; children: ReactNode; sectionRef?: Ref<HTMLElement>; headingRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
     <section ref={sectionRef} className="rj-home-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+      <h2 id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h2>
       {children}
     </section>
   );
 }
 
+function HomeCommitment({ userId, books }: { userId: string; books: Book[] }) {
+  const { data, error, reload } = useReadingCommitments(userId, false);
+  const today = useLocalToday();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const library = books.filter(book => book.user_id === userId);
+  const cards = data ? getHomeCommitments(data.goals, data.plans, library, data.series, today) : [];
+  const showCards = !error && cards.length > 0;
+  const drag = useShelfDrag<HTMLDivElement>(showCards);
+  const focusAfterRemove = () => heading.current?.focus();
+
+  return (
+    <HomeSection id="home-goals-plans" title="Goals & Plans" headingRef={heading}>
+      {error ? <div className="flex flex-wrap items-center gap-3 text-sm" role="status">
+        <p>Couldn’t load your goals and plans.</p>
+        <Button size="sm" variant="outline" onClick={reload}>Try again</Button>
+      </div> : !data ? <LoadingIndicator label="Loading your goals and plans…" />
+        : showCards ? (
+          <div {...drag} className="rj-shelf-scroll rj-home-commitments" tabIndex={cards.length > 1 ? 0 : undefined}
+            role="group" aria-labelledby="home-goals-plans">
+            {cards.map(item => item.kind === "goal"
+              ? <GoalDetailsCard key={`goal-${item.goal.id}`} goal={item.goal} progress={item.progress}
+                books={library} today={today} focusAfterRemove={focusAfterRemove} />
+              : <PlanDetailsCard key={`plan-${item.plan.plan.id}`} item={item.plan} focusAfterRemove={focusAfterRemove} />)}
+          </div>
+        ) : <EmptyState compact message="No active or recently completed goals or plans." />}
+    </HomeSection>
+  );
+}
+
 export default function Dashboard() {
+  const { user } = useAuth();
   const { books, loading, error, reload } = useBooksContext();
   const recommendations = useRecommendations();
   const navigate = useNavigate();
@@ -150,6 +188,8 @@ export default function Dashboard() {
             <BookShelf books={currentlyReading} onOpen={openBook} showStatus={false} />
           )}
         </HomeSection>
+
+        {user && <HomeCommitment key={user.id} userId={user.id} books={books} />}
 
         {upNext.length > 0 && (
           <HomeSection id="up-next" title="Up Next">

@@ -3,6 +3,7 @@ import type { ReadingProgressMode } from "@/components/ReadingProgressDialog";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { ProgressBookSummary, ProgressPageWheel, ProgressWheelField, ProgressWheels } from "@/components/redesign/ProgressFields";
 import { Button } from "@/components/ui/button";
+import { DialogActionRow } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fetchProgressWindowLogs, saveReadingActivity, type ReadingActivityDraft } from "@/lib/books";
@@ -227,14 +228,14 @@ export default function ReadingProgressPanel({
         </>
       )}
       {error && <p role="alert" id={errorId}>{error}</p>}
-      <div className="rj-progress-footer">
+      <DialogActionRow className="pt-1.5">
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button>
         {(remainingPages > 0 || pendingLog || pendingDraft) && (
           <Button type="button" disabled={loading || windowLoadFailed || saving} onClick={() => void handleSave()}>
             {saving ? "Saving…" : pendingLog || pendingDraft ? "Retry" : "Save"}
           </Button>
         )}
-      </div>
+      </DialogActionRow>
     </div>
   );
 }

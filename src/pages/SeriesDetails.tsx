@@ -19,6 +19,8 @@ import {
 import AddSeriesDialog from "@/components/AddSeriesDialog";
 import { AboutSection, AppHeading } from "@/components/design";
 import DetailActionsMenu from "@/components/DetailActionsMenu";
+import { DetailAddPlan } from "@/components/reading-commitments/PlanDialog";
+import { DetailReadingPlans } from "@/components/reading-commitments/DetailReadingPlans";
 import DuplicateOptionsDialog, { resolveDuplicateOptions, type DuplicateOptions } from "@/components/DuplicateOptionsDialog";
 import { BookCover } from "@/components/reading-journal/BookCover";
 import { BookDetailTitle } from "@/components/redesign/BookDetailTitle";
@@ -66,6 +68,7 @@ import {
 import { getTodayLocalDate } from "@/lib/utils";
 import { entityJournalHref } from "@/lib/journalLinks";
 import { DEFAULT_LIBRARY_SETTINGS } from "@/lib/userSettings";
+import { isPlanEligible } from "@/lib/readingCommitments";
 import type { Book, BookJournalEntryRecord, ReadingLog } from "@/types";
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -233,6 +236,8 @@ function SeriesDetailsContent({ seriesId, onClose }: { seriesId?: string; onClos
   const editTriggerRef = useRef<HTMLElement | null>(null);
   const [startingBookId, setStartingBookId] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [planSaved, setPlanSaved] = useState(false);
+  const detailBody = useRef<HTMLDivElement>(null);
 
   const seriesRecord = series.find((item) => item.id === seriesId) ?? null;
   const insightsAnchored = location.hash === "#insights" || location.hash === "#analytics";
@@ -489,7 +494,7 @@ function SeriesDetailsContent({ seriesId, onClose }: { seriesId?: string; onClos
             <span>Unknown author</span>
           )}
         </p>
-        {selectedWish ? <WishlistBookActions key={selectedWish.id} book={selectedWish} /> : <div className="rj-detail-actions">
+        {selectedWish ? <WishlistBookActions key={selectedWish.id} book={selectedWish} /> : <div className="rj-detail-actions rj-reading-detail-actions">
           {progressDetail.kind === "not-started" && progressDetail.book && (
             <Button type="button" onClick={progressDetail.onStartReading} disabled={progressDetail.startDisabled}>
               {progressDetail.startDisabled && <Loader2 aria-hidden="true" className="size-4 animate-spin" />}
@@ -500,12 +505,18 @@ function SeriesDetailsContent({ seriesId, onClose }: { seriesId?: string; onClos
             <NotebookPen aria-hidden="true" />
             Add entry
           </Button>
+          {seriesBooks.some(isPlanEligible) && <DetailAddPlan books={seriesBooks} initialSeries={seriesRecord} onSaved={() => setPlanSaved(true)} />}
         </div>}
         {actionError && <p role="alert" className="rj-detail-notice text-sm text-destructive">{actionError}</p>}
         {shareStatus && <p role="status" className="rj-detail-notice text-sm">{shareStatus}</p>}
+        {planSaved && <p role="status" className="rj-detail-notice text-sm">
+          Plan saved. <Link className="underline underline-offset-4" to="/goals-plans">View Goals &amp; Plans</Link>
+        </p>}
       </DetailHero>
 
-      <div className="rj-detail-body">
+      <div ref={detailBody} tabIndex={-1} className="rj-detail-body focus:outline-none">
+        {user && <DetailReadingPlans key={`${user.id}:${seriesRecord.id}`} userId={user.id} subject={{ kind: "series", series: seriesRecord }}
+          focusAfterRemove={() => detailBody.current?.focus({ preventScroll: true })} />}
         <AboutSection
           className="rj-detail-description"
           title="About this series"

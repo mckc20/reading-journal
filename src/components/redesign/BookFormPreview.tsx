@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { BookOpen, ImagePlus, X } from 'lucide-react';
+import { BookOpen, ImagePlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -122,7 +122,7 @@ export function BookFormPreview({ open, mode = 'add', initialBook, onOpenChange,
       onRemove={name => change(kind, selected.filter(item => item !== name).join('; '))} />;
   }
   return <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
-    <DialogContent className="rj-redesign rj-book-form-dialog" showCloseButton={false} onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }} onEscapeKeyDown={event => { if (savingRef.current) event.preventDefault(); }} onPointerDownOutside={event => event.preventDefault()}>
+    <DialogContent className="rj-redesign rj-book-form-dialog" closeDisabled={saving} closeLabel="Close book form" onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }} onEscapeKeyDown={event => { if (savingRef.current) event.preventDefault(); }} onPointerDownOutside={event => event.preventDefault()}>
       <header className="rj-book-form-heading">
         <span className="rj-book-form-icon"><BookOpen size={24} /></span>
         <div>
@@ -131,7 +131,6 @@ export function BookFormPreview({ open, mode = 'add', initialBook, onOpenChange,
             <DialogDescription className="sr-only">Find a book or fill in the details yourself.</DialogDescription>
           </>}
         </div>
-        <Button className="rj-book-form-close" type="button" variant="ghost" size="icon" aria-label="Close book form" onClick={close} disabled={saving}><X aria-hidden="true" /></Button>
       </header>
       <form ref={form} onSubmit={submit} noValidate className="rj-book-form" aria-busy={saving}>
         <div className="rj-book-form-scroll"><fieldset disabled={saving} className="rj-book-form-fields"><legend className="sr-only">Book information</legend>
@@ -141,7 +140,7 @@ export function BookFormPreview({ open, mode = 'add', initialBook, onOpenChange,
           <details className="rj-book-form-details" open={secondaryOpen} onToggle={event => setSecondaryOpen(event.currentTarget.open)}><summary>Secondary Information <span>Optional details</span></summary><div className="rj-book-form-secondary"><div className="rj-book-form-grid">{field('publicationYear', 'Publication year')}{select('format', 'Format', formats, true)}{select('source', 'Source', sources)}{field('isbn', 'ISBN')}{draft.status === 'Wishlist' && <>{field('price', 'Price')}{field('purchaseUrl', 'Purchase link', { type: 'url' })}</>}</div></div></details>
           <div className="rj-book-form-field"><Label htmlFor={`${id}-description`}>Description</Label><textarea id={`${id}-description`} value={draft.description} onChange={event => change('description', event.target.value)} rows={4} /></div>
         </fieldset>{Object.values(errors).some(Boolean) && <p role="alert" className="rj-book-form-error">Check the highlighted fields before saving.</p>}{saveError && <p role="alert" className="rj-book-form-error">{saveError} Your edits are still here.</p>}</div>
-        <footer className="rj-book-form-actions"><Button type="button" variant="outline" onClick={close} disabled={saving}>Cancel</Button><Button type="submit" disabled={saving || lookupBusy || coverLoading}>{saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Add book'}</Button></footer>
+        <footer data-slot="dialog-actions" className="rj-book-form-actions"><Button type="button" variant="outline" onClick={close} disabled={saving}>Cancel</Button><Button type="submit" disabled={saving || lookupBusy || coverLoading}>{saving ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Add book'}</Button></footer>
       </form>
     </DialogContent>
   </Dialog>;

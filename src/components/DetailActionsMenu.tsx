@@ -5,6 +5,7 @@ import DeleteSeriesBooksOption from "@/components/DeleteSeriesBooksOption";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogActionRow,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -226,14 +227,14 @@ export default function DetailActionsMenu({
               <DialogTitle>{pauseTitle}</DialogTitle>
               <DialogDescription>{pauseDescription}</DialogDescription>
             </DialogHeader>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <DialogActionRow>
               <Button type="button" variant="outline" onClick={() => setPauseOpen(false)}>
                 Cancel
               </Button>
               <Button type="button" onClick={() => void runPause()}>
                 Pause
               </Button>
-            </div>
+            </DialogActionRow>
           </DialogContent>
         </Dialog>
       )}
@@ -246,14 +247,14 @@ export default function DetailActionsMenu({
               <DialogDescription>{deleteDescription}</DialogDescription>
             </DialogHeader>
             {kind === "series" && <DeleteSeriesBooksOption checked={deleteLinkedBooks} onChange={setDeleteLinkedBooks} />}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <DialogActionRow>
               <Button type="button" variant="destructive" onClick={() => void runDelete()}>
                 {deleteConfirmLabel}{kind === "series" && deleteLinkedBooks ? " series and books" : ""}
               </Button>
               <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
                 Cancel
               </Button>
-            </div>
+            </DialogActionRow>
           </DialogContent>
         </Dialog>
       )}

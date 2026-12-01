@@ -73,6 +73,20 @@
 .rj-app .rj-shelf-book .rj-book-title { overflow-wrap: anywhere; }
 .rj-app-home-title { font-size: 1.75rem; }
 .rj-app-home-shelves { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rj-app-home-shelves > [aria-labelledby='home-goals-plans'] { width: 100%; max-width: 600px; }
+.rj-home-commitments {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 5px;
+  scroll-snap-type: x mandatory;
+  padding: 5px;
+  margin: -5px;
+}
+.rj-home-commitments > button { flex: 0 0 calc(100% - 24px); scroll-snap-align: start; }
+.rj-home-commitments > button:only-child { flex-basis: 100%; }
 
 .rj-app--library .rj-navigation a { min-width: 42px; }
 .rj-app-navigation-menu { max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }

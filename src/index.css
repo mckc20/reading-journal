@@ -209,6 +209,7 @@
     --accent: var(--sage-moss);
     --accent-foreground: #ffffff;
     --radius: 0.5rem;
+    --dialog-radius: 22px;
     --space-1: 0.25rem;
     --space-2: 0.5rem;
     --space-3: 0.75rem;
@@ -360,6 +361,29 @@
   ::selection {
     background: var(--search-highlight);
   }
+}
+
+[data-slot="dialog-content"] :is([data-slot="button"], [data-slot="dialog-close"]):not([data-variant="link"]) {
+  border-radius: 9999px;
+}
+
+:is([data-slot="dialog-actions"], [data-slot="dialog-footer"]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+:is([data-slot="dialog-actions"], [data-slot="dialog-footer"]) > :is(button, a) {
+  min-height: 44px;
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: normal;
+}
+
+:is([data-slot="dialog-actions"], [data-slot="dialog-footer"]):has(> :is(button, a):first-child + :is(button, a):last-child) {
+  flex-wrap: nowrap;
 }
 
 @layer utilities {

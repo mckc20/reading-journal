@@ -1285,7 +1285,7 @@ function ApiKeysSettings() {
       </Dialog>
 
       <Dialog open={Boolean(createdKey)} onOpenChange={handleCreatedKeyOpenChange}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Copy your API key now</DialogTitle>
             <DialogDescription>

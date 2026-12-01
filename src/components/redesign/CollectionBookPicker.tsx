@@ -36,7 +36,7 @@ export function CollectionBookPicker({ collection, books, onAdd, onClose, onClos
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <CollectionDialogContent className="rj-redesign sm:max-w-lg" showCloseButton={!pending}
+    <CollectionDialogContent className="rj-redesign sm:max-w-lg" closeDisabled={pending}
       onCloseAutoFocus={onCloseAutoFocus}>
       <DialogHeader>
         <DialogTitle asChild info={collection === 'Favorites'

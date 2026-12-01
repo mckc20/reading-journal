@@ -83,7 +83,7 @@ export function JournalPreview({ entries, loading, error, initialQuery = '', ...
       </>}
   </HomeShell>
     <Dialog open={readerOpen} onOpenChange={setReaderOpen}>
-      <DialogContent className="rj-redesign rj-journal-dialog" showCloseButton={false} onOpenAutoFocus={event => { event.preventDefault(); readerTitle.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); returnFocus.current?.focus(); }}>
+      <DialogContent className="rj-redesign rj-journal-dialog" onOpenAutoFocus={event => { event.preventDefault(); readerTitle.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); returnFocus.current?.focus(); }}>
         {selected && <><header><DialogTitle ref={readerTitle} tabIndex={-1}>{selected.title || `${labels[selected.type]} · ${formatDate(selected.date)}`}</DialogTitle><DialogDescription>{labels[selected.type]} · {formatDate(selected.date)}</DialogDescription></header>
           <div className="rj-journal-reader" tabIndex={0} role="region" aria-label="Full entry"><div className="rj-journal-writing">{selected.type === 'quote' ? <blockquote>{selected.content}</blockquote> : <p>{selected.content}</p>}{selected.attribution && <p className="rj-journal-attribution">— {selected.attribution}</p>}</div><EntryContext entry={selected} /></div>
           <footer><DialogClose asChild><Button variant="outline">Back to journal</Button></DialogClose></footer></>}

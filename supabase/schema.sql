@@ -2929,3 +2929,153 @@ $$;
 REVOKE ALL ON FUNCTION public.reassign_journal_thread(text, uuid, uuid, jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.reassign_journal_thread(text, uuid, uuid, jsonb) TO authenticated;
 NOTIFY pgrst, 'reload schema';
+
+-- ── READING GOALS & PLANS ──────────────────────────────────────
+
+CREATE TABLE public.reading_goals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  period text NOT NULL CHECK (period IN ('month', 'year', 'custom')),
+  start_date date NOT NULL,
+  end_date date NOT NULL,
+  minimum_books integer NOT NULL CHECK (minimum_books > 0),
+  stretch_books integer CHECK (stretch_books > minimum_books),
+  CONSTRAINT reading_goals_dates_valid CHECK (
+    start_date >= DATE '0001-01-01' AND end_date <= DATE '9999-12-31' AND end_date >= start_date
+    AND CASE period
+      WHEN 'month' THEN extract(day FROM start_date) = 1
+        AND end_date = (start_date + interval '1 month')::date - 1
+      WHEN 'year' THEN extract(day FROM start_date) = 1 AND extract(month FROM start_date) = 1
+        AND end_date = (start_date + interval '1 year')::date - 1
+      WHEN 'custom' THEN end_date - start_date >= 28
+      ELSE false
+    END
+  )
+);
+
+CREATE TABLE public.reading_plans (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  book_id uuid REFERENCES public.books(id) ON DELETE CASCADE,
+  series_id uuid REFERENCES public.series(id) ON DELETE CASCADE,
+  volume_ids uuid[],
+  start_date date NOT NULL,
+  deadline date,
+  target_start_date date,
+  reader_zone text NOT NULL,
+  CONSTRAINT reading_plans_dates_valid CHECK (
+    (deadline IS NOT NULL AND target_start_date IS NULL AND deadline BETWEEN start_date AND DATE '9999-12-31')
+    OR (deadline IS NULL AND target_start_date IS NOT NULL AND target_start_date BETWEEN start_date AND DATE '9999-12-31')
+  ),
+  CONSTRAINT reading_plans_selection_valid CHECK (
+    (book_id IS NOT NULL AND series_id IS NULL AND volume_ids IS NULL)
+    OR (book_id IS NULL AND series_id IS NOT NULL AND volume_ids IS NOT NULL
+      AND cardinality(volume_ids) > 0 AND array_ndims(volume_ids) = 1 AND array_lower(volume_ids, 1) = 1)
+  )
+);
+
+CREATE INDEX reading_goals_user_id_idx ON public.reading_goals (user_id);
+CREATE INDEX reading_plans_user_id_idx ON public.reading_plans (user_id);
+CREATE INDEX reading_plans_book_id_idx ON public.reading_plans (book_id);
+CREATE INDEX reading_plans_series_id_idx ON public.reading_plans (series_id);
+
+ALTER TABLE public.reading_goals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reading_plans ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.reading_goals, public.reading_plans FROM PUBLIC, anon, authenticated;
+GRANT SELECT, DELETE ON public.reading_goals, public.reading_plans TO authenticated;
+GRANT INSERT (period, start_date, end_date, minimum_books, stretch_books),
+  UPDATE (period, start_date, end_date, minimum_books, stretch_books)
+  ON public.reading_goals TO authenticated;
+GRANT INSERT (book_id, series_id, volume_ids, deadline, target_start_date, reader_zone),
+  UPDATE (deadline, target_start_date, volume_ids, reader_zone)
+  ON public.reading_plans TO authenticated;
+
+CREATE POLICY reading_goals_owner ON public.reading_goals FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+CREATE POLICY reading_plans_owner ON public.reading_plans FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+
+CREATE FUNCTION public.validate_reading_plan_dates() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  reader_today date;
+  target_date date := coalesce(NEW.deadline, NEW.target_start_date);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = NEW.reader_zone) THEN
+    RAISE EXCEPTION 'Choose a valid time zone.' USING ERRCODE = '23514';
+  END IF;
+  reader_today := (statement_timestamp() AT TIME ZONE NEW.reader_zone)::date;
+  IF TG_OP = 'INSERT' THEN
+    NEW.start_date := reader_today;
+  ELSIF (NEW.deadline IS NULL) <> (OLD.deadline IS NULL) THEN
+    RAISE EXCEPTION 'A saved plan keeps its original type.' USING ERRCODE = '23514';
+  END IF;
+  IF (TG_OP = 'INSERT' OR target_date IS DISTINCT FROM coalesce(OLD.deadline, OLD.target_start_date))
+    AND (NOT isfinite(target_date) OR target_date < reader_today) THEN
+    RAISE EXCEPTION 'Choose a date of today or later.' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION public.validate_reading_plan_selection() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  eligible_books integer;
+  selected_ids uuid[] := coalesce(NEW.volume_ids, ARRAY[NEW.book_id]);
+  is_start_plan boolean := NEW.target_start_date IS NOT NULL;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.volume_ids IS NOT DISTINCT FROM OLD.volume_ids THEN
+      RETURN NEW;
+    END IF;
+    IF coalesce(cardinality(NEW.volume_ids), 0) = 0
+      OR (SELECT count(DISTINCT id) FROM unnest(NEW.volume_ids) AS selected(id)) <> cardinality(NEW.volume_ids) THEN
+      RAISE EXCEPTION 'Choose one or more distinct volumes from this series.' USING ERRCODE = '23514';
+    END IF;
+    -- Retain existing slots even if a volume is now finished, moved, or deleted.
+    -- Only newly selected volumes need to qualify.
+    SELECT ARRAY(SELECT id FROM unnest(NEW.volume_ids) AS selected(id) WHERE id <> ALL(OLD.volume_ids))
+    INTO selected_ids;
+  END IF;
+
+  IF NEW.series_id IS NOT NULL THEN
+    PERFORM 1 FROM public.series WHERE id = NEW.series_id AND user_id = NEW.user_id FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Choose a series from your library.' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  SELECT count(*) INTO eligible_books FROM (
+    SELECT id FROM public.books
+    WHERE id = ANY(selected_ids) AND user_id = NEW.user_id AND status NOT IN ('Wishlist', 'Finished')
+      AND (NEW.series_id IS NULL OR series_id = NEW.series_id)
+      AND (NOT is_start_plan OR (status IN ('To Read', 'Up Next') AND date_started IS NULL AND coalesce(current_page, 0) = 0))
+    ORDER BY id FOR SHARE
+  ) AS eligible;
+
+  -- Duplicates and null IDs on insert also produce fewer eligible books than array slots.
+  IF eligible_books <> cardinality(selected_ids) THEN
+    IF is_start_plan THEN
+      RAISE EXCEPTION 'Choose library books you haven’t started yet.' USING ERRCODE = '23514';
+    ELSIF NEW.series_id IS NULL THEN
+      RAISE EXCEPTION 'Choose an unfinished book from your library.' USING ERRCODE = '23514';
+    ELSE
+      RAISE EXCEPTION 'Choose one or more distinct unfinished volumes from this series.' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.validate_reading_plan_dates(), public.validate_reading_plan_selection()
+  FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER reading_plans_validate_dates
+  BEFORE INSERT OR UPDATE OF deadline, target_start_date, reader_zone ON public.reading_plans
+  FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_dates();
+CREATE TRIGGER reading_plans_validate_selection
+  BEFORE INSERT OR UPDATE OF volume_ids ON public.reading_plans
+  FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_selection();

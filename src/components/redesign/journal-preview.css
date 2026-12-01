@@ -30,8 +30,8 @@
 .rj-journal-open:focus-visible::after { outline: 2px solid var(--ring); outline-offset: 4px; }
 .rj-journal-open:hover { text-decoration: underline; }
 .rj-journal-state { padding-block: 40px; }
-.rj-journal-dialog.rj-redesign { display: flex; flex-direction: column; gap: 0; padding: 0; width: calc(100% - 24px); max-width: 700px; max-height: calc(100dvh - 24px); border-radius: 22px; overflow: hidden; }
-.rj-journal-dialog header { padding: 24px 24px 18px; flex-shrink: 0; }
+.rj-journal-dialog.rj-redesign { display: flex; flex-direction: column; gap: 0; padding: 0; width: calc(100% - 24px); max-width: 700px; max-height: calc(100dvh - 24px); overflow: hidden; }
+.rj-journal-dialog header { padding: 24px 52px 18px 24px; flex-shrink: 0; }
 .rj-journal-dialog h2 { font: 500 25px/1.4 var(--font-body); overflow-wrap: anywhere; margin-bottom: 8px; }
 .rj-journal-reader { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 8px 24px 24px; }
 .rj-journal-writing { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.9; margin-bottom: 28px; }

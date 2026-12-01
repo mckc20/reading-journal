@@ -3,16 +3,28 @@ import { BookCover } from '@/components/reading-journal/BookCover';
 import type { HomeBook } from './HomeCards';
 import { ProgressWheelPicker } from './ProgressWheelPicker';
 
-export function ProgressBookSummary({ book, titleLink }: { book: HomeBook; titleLink?: ReactNode }) {
+export function ProgressBookSummary({ book, eyebrow, titleLink, facts = [], showPages = true, children }: {
+  book: HomeBook;
+  eyebrow?: string;
+  titleLink?: ReactNode;
+  facts?: readonly { label: string; value: ReactNode }[];
+  showPages?: boolean;
+  children?: ReactNode;
+}) {
   return (
     <div className="rj-progress-book">
       <div>
+        {eyebrow && <span className="rj-eyebrow mb-1 text-muted-foreground">{eyebrow}</span>}
         <span className="rj-book-title">{titleLink ?? book.title}</span>
-        <span className="rj-muted">{book.author}</span>
-        <dl className="rj-progress-page-count">
-          <div><dt>Current page:</dt><dd>{book.currentPage}</dd></div>
-          <div><dt>Total pages:</dt><dd>{book.totalPages && book.totalPages > 0 ? book.totalPages : 'Unknown'}</dd></div>
-        </dl>
+        {book.author && <span className="rj-muted">{book.author}</span>}
+        {(showPages || facts.length > 0) && <dl className="rj-progress-page-count">
+          {facts.map(({ label, value }) => <div key={label}><dt>{label}:</dt><dd>{value}</dd></div>)}
+          {showPages && <>
+            <div><dt>Current page:</dt><dd>{book.currentPage}</dd></div>
+            <div><dt>Total pages:</dt><dd>{book.totalPages && book.totalPages > 0 ? book.totalPages : 'Unknown'}</dd></div>
+          </>}
+        </dl>}
+        {children}
       </div>
       <BookCover src={book.cover} title={book.title} decorative />
     </div>

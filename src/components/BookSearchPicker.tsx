@@ -1,4 +1,4 @@
-import { useMemo, type Ref } from "react";
+import { useId, useMemo, type Ref } from "react";
 import { BookCover } from "@/components/reading-journal/BookCover";
 import { BookStatus } from "@/components/reading-journal/BookStatus";
 import { SearchPickerInput, searchPickerResultsClassName, searchPickerRowClassName } from "@/components/ui/search-picker";
@@ -12,7 +12,7 @@ interface BookSearchEntry {
   status?: BookStatusValue;
 }
 
-export function BookSearchPicker({ books, selected, query, onQueryChange, onToggle, disabled, searchRef }: {
+export function BookSearchPicker({ books, selected, query, onQueryChange, onToggle, disabled, searchRef, single = false, preserveOrder = false }: {
   books: readonly BookSearchEntry[];
   selected: ReadonlySet<string>;
   query: string;
@@ -20,11 +20,14 @@ export function BookSearchPicker({ books, selected, query, onQueryChange, onTogg
   onToggle: (id: string, checked: boolean) => void;
   disabled?: boolean;
   searchRef?: Ref<HTMLInputElement>;
+  single?: boolean;
+  preserveOrder?: boolean;
 }) {
+  const groupName = useId();
   const needle = query.trim().toLocaleLowerCase();
-  const sortedBooks = useMemo(() => [...books].sort((a, b) =>
+  const sortedBooks = useMemo(() => preserveOrder ? books : [...books].sort((a, b) =>
     a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true }),
-  ), [books]);
+  ), [books, preserveOrder]);
   const results = needle
     ? sortedBooks.filter(book => `${book.title} ${book.author}`.toLocaleLowerCase().includes(needle))
     : sortedBooks;
@@ -36,7 +39,8 @@ export function BookSearchPicker({ books, selected, query, onQueryChange, onTogg
       className={searchPickerResultsClassName}>
       {results.map(book => <li key={book.id}>
         <label className={searchPickerRowClassName}>
-          <input type="checkbox" className="size-[18px] shrink-0 accent-primary" disabled={disabled}
+          <input type={single ? "radio" : "checkbox"} name={single ? groupName : undefined}
+            className="size-[18px] shrink-0 accent-primary" disabled={disabled}
             checked={selected.has(book.id)} onChange={event => onToggle(book.id, event.target.checked)} />
           <BookCover src={book.cover} title={book.title} className="w-8 shrink-0" decorative />
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">

@@ -13,6 +13,7 @@ import {
   Feather,
   Settings,
   Sparkles,
+  Target,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -37,7 +38,7 @@ import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import type { BookTitleSearchResult } from "@/lib/bookLookup";
 import ReleaseNotesDialog from "./ReleaseNotesDialog";
-import BookFinishedCelebration from "./BookFinishedCelebration";
+import ReadingCelebration from "./ReadingCelebration";
 import type { Book, ChatMessageNotification } from "@/types";
 import type { RecommendationItem } from "@/types/recommendations";
 
@@ -124,6 +125,7 @@ const primaryNavLinks: NavLink[] = [
 const moreNavLinks: NavLink[] = [
   { to: "/reading-history", label: "Reading History", icon: Clock3 },
   { to: "/wrap-ups", label: "Wrap-Ups", icon: Sparkles },
+  { to: "/goals-plans", label: "Goals & Plans", icon: Target },
   { to: "/messages", label: "Messages", icon: MessageSquare },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
@@ -430,7 +432,7 @@ function AppLayoutContent() {
       </Suspense>
 
       <ReleaseNotesDialog />
-      <BookFinishedCelebration />
+      <ReadingCelebration />
     </>
   );
 }

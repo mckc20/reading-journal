@@ -1,4 +1,6 @@
 import { supabase } from "./supabase";
+import { readSupabasePages } from "./supabasePagination";
+import { notifyReadingCommitmentsChanged } from "./readingCommitmentsStore";
 import { getSelectedGenreTags } from "@/lib/genres";
 import { replaceBookAuthors } from "@/lib/authors";
 import { deletePublicImageVariants, uploadPublicImage } from "@/lib/storage";
@@ -218,33 +220,28 @@ function isMissingNormalizedAuthorsSupportError(error: unknown): boolean {
 // ── Books ──────────────────────────────────────────────────────────────────
 
 export async function fetchBooks(): Promise<Book[]> {
-  const { data, error } = await supabase
+  const related = "*, book_genres(genre:genres(*)), book_authors(position, author:authors(*))";
+  const fetchRows = (fields: string) => readSupabasePages<LegacyAuthorBookRow>((from, to) => supabase
     .from("books")
-    .select("*, book_genres(genre:genres(*)), book_authors(position, author:authors(*)), book_pause_periods(*)")
-    .order("created_at", { ascending: false });
-  if (error) {
+    .select(fields)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range(from, to)
+    .returns<LegacyAuthorBookRow[]>());
+  try {
+    return (await fetchRows(`${related}, book_pause_periods(*)`)).map(normalizeBook);
+  } catch (error) {
     if (isMissingPausePeriodsRelationError(error)) {
-      const { data: pauseLegacyData, error: pauseLegacyError } = await supabase
-        .from("books")
-        .select("*, book_genres(genre:genres(*)), book_authors(position, author:authors(*))")
-        .order("created_at", { ascending: false });
-      if (!pauseLegacyError) {
-        return ((pauseLegacyData ?? []) as LegacyAuthorBookRow[]).map((row) => normalizeBook(row));
+      try {
+        return (await fetchRows(related)).map(normalizeBook);
+      } catch (legacyError) {
+        if (!isMissingGenreTablesError(legacyError) && !isMissingAuthorRelationsError(legacyError)) throw legacyError;
       }
-      if (!isMissingGenreTablesError(pauseLegacyError) && !isMissingAuthorRelationsError(pauseLegacyError)) {
-        throw pauseLegacyError;
-      }
+    } else if (!isMissingGenreTablesError(error) && !isMissingAuthorRelationsError(error)) {
+      throw error;
     }
-    if (!isMissingGenreTablesError(error) && !isMissingAuthorRelationsError(error)) throw error;
-
-    const { data: legacyData, error: legacyError } = await supabase
-      .from("books")
-      .select("*")
-      .order("created_at", { ascending: false });
-    if (legacyError) throw legacyError;
-    return ((legacyData ?? []) as LegacyAuthorBookRow[]).map((row) => normalizeBook(row));
+    return (await fetchRows("*")).map(normalizeBook);
   }
-  return ((data ?? []) as LegacyAuthorBookRow[]).map((row) => normalizeBook(row));
 }
 
 export type BookInsert = BookUpdate & Pick<Book, "id" | "user_id" | "title" | "authors" | "status" | "is_favorite">;
@@ -506,6 +503,7 @@ export async function deleteBook(id: string): Promise<void> {
   if (readError) throw readError;
   const { error } = await supabase.from("books").delete().eq("id", id);
   if (error) throw error;
+  notifyReadingCommitmentsChanged();
   if (book.cover_url) await deleteUnreferencedCover(book.user_id, book.cover_url).catch(() => {});
 }
 
@@ -561,13 +559,12 @@ export async function deleteSeriesBanner(
 
 // ── Series ─────────────────────────────────────────────────────────────────
 
-export async function fetchSeries(): Promise<Series[]> {
-  const { data, error } = await supabase
-    .from("series")
-    .select("*")
-    .order("name");
-  if (error) throw error;
-  return ((data ?? []) as SeriesRow[]).map(normalizeSeries);
+export async function fetchSeries(signal?: AbortSignal): Promise<Series[]> {
+  const rows = await readSupabasePages<SeriesRow>((from, to) => {
+    const query = supabase.from("series").select("*").order("name").order("id").range(from, to).returns<SeriesRow[]>();
+    return signal ? query.abortSignal(signal) : query;
+  });
+  return rows.map(normalizeSeries);
 }
 
 export async function createSeries(userId: string, input: string | SeriesInput): Promise<Series> {
@@ -657,6 +654,7 @@ export async function deleteSeries(seriesId: string, deleteLinkedBooks = false):
   if (linkedCovers?.error) throw linkedCovers.error;
   const { error } = await supabase.rpc("delete_series", { series_uuid: seriesId, delete_linked_books: deleteLinkedBooks });
   if (error) throw error;
+  notifyReadingCommitmentsChanged();
   for (const book of linkedCovers?.data ?? []) {
     if (book.cover_url) await deleteUnreferencedCover(existingSeries.user_id, book.cover_url).catch(() => {});
   }

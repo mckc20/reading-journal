@@ -53,7 +53,7 @@ export function ManageCollectionsDialog({ book, onClose, onCloseAutoFocus }: {
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <CollectionDialogContent className="sm:max-w-lg" showCloseButton={!pending} onCloseAutoFocus={onCloseAutoFocus}>
+    <CollectionDialogContent className="sm:max-w-lg" closeDisabled={pending} onCloseAutoFocus={onCloseAutoFocus}>
       <DialogHeader>
         <DialogTitle info={<>Choose the collections for “{book.title}”.</>}>Manage collections</DialogTitle>
       </DialogHeader>

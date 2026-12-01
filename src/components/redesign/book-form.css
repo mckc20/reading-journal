@@ -1,6 +1,7 @@
 @import './book-form-dialog.css';
 
-.rj-book-form-fields { min-width: 0; border: 0; padding: 0; margin: 0; display: grid; gap: 24px; }
+.rj-book-form-fields { min-width: 0; border: 0; margin: 0; display: grid; gap: 24px; }
+fieldset.rj-book-form-fields { padding: 0; }
 :is(.rj-creation-book-fields.rj-book-form-fields, .rj-book-form-scroll:has(> .rj-book-form-fields)) { padding-block: 28px; }
 .rj-book-form-field { min-width: 0; display: grid; gap: 8px; align-content: start; }
 .rj-book-form-field [data-slot='label'] { font: 500 14px/1.4 var(--font-body); color: var(--foreground); text-transform: none; letter-spacing: 0; }
@@ -54,7 +55,8 @@
     --rj-add-book-gutter-left: max(20px, env(safe-area-inset-left));
     --rj-add-book-gutter-right: max(20px, env(safe-area-inset-right));
   }
-  .rj-add-book-dialog :is(.rj-book-form-heading, .rj-book-form-actions, .rj-creation-book-fields) {
+  .rj-add-book-dialog .rj-book-form-heading { padding-left: var(--rj-add-book-gutter-left); }
+  .rj-add-book-dialog :is(.rj-book-form-actions, .rj-creation-book-fields) {
     padding-left: var(--rj-add-book-gutter-left);
     padding-right: var(--rj-add-book-gutter-right);
   }
