@@ -95,7 +95,7 @@ export function ProfilePreview({ profile: initialProfile, catalog, mode = 'owner
     </div>
   </HomeShell>
     <Dialog open={editor !== null} onOpenChange={open => { if (!open) closeEditor(); }}>
-      <DialogContent className="rj-redesign rj-profile-dialog" showCloseButton={false}
+      <DialogContent className="rj-redesign rj-profile-dialog" closeDisabled={pending}
         onOpenAutoFocus={event => { event.preventDefault(); title.current?.focus(); }}
         onCloseAutoFocus={event => { event.preventDefault(); (editorReturnFocus.current?.isConnected ? editorReturnFocus.current : editTrigger.current || heading.current)?.focus(); }}
         onEscapeKeyDown={event => { if (saving.current) event.preventDefault(); }} onInteractOutside={event => event.preventDefault()}>
@@ -115,12 +115,13 @@ export function ProfilePreview({ profile: initialProfile, catalog, mode = 'owner
               }}><option value="">No favorite chosen</option>{options.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}</select><span id={`${id}-${kind}-detail`} className="rj-profile-choice-detail">{selected?.detail || (kind === 'series' ? 'No series in mind? You can leave this blank.' : 'Yours to choose. Yours to change.')}</span></label>;
             })}</div>
           </fieldset>{error && <p role="alert" className="rj-profile-error">{error}</p>}</div>
-          <footer><Button type="button" variant="outline" disabled={pending} onClick={closeEditor}>{editor === 'setup' ? 'Skip for now' : 'Cancel'}</Button><Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save profile'}</Button><span role="status" className="sr-only">{pending ? 'Saving your profile. Please wait.' : ''}</span></footer>
+          <footer data-slot="dialog-actions"><Button type="button" variant="outline" disabled={pending} onClick={closeEditor}>{editor === 'setup' ? 'Skip for now' : 'Cancel'}</Button><Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save profile'}</Button></footer>
+          <span role="status" className="sr-only">{pending ? 'Saving your profile. Please wait.' : ''}</span>
         </form>
       </DialogContent>
     </Dialog>
     <Dialog open={publicOpen} onOpenChange={setPublicOpen}>
-      <DialogContent className="rj-redesign rj-profile-dialog rj-profile-public-dialog" showCloseButton={false} onOpenAutoFocus={event => { event.preventDefault(); publicTitle.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); previewTrigger.current?.focus(); }}>
+      <DialogContent className="rj-redesign rj-profile-dialog rj-profile-public-dialog" onOpenAutoFocus={event => { event.preventDefault(); publicTitle.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); previewTrigger.current?.focus(); }}>
         <header><DialogTitle ref={publicTitle} tabIndex={-1} info="A look at your reader introduction and chosen favorites.">Public profile preview</DialogTitle></header><div className="rj-profile-public-scroll" tabIndex={0} role="region" aria-label="Public profile"><Identity profile={profile} /><Favorites profile={profile} /></div><footer><Button variant="outline" onClick={() => setPublicOpen(false)}>Back to your profile</Button></footer>
       </DialogContent>
     </Dialog>

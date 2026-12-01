@@ -3,6 +3,7 @@ import { CheckCircle2, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Dialog,
+  DialogActionRow,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -101,7 +102,7 @@ export default function ReleaseNotesDialog() {
             </Link>
           </Button>
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <DialogActionRow>
             <Button
               type="button"
               variant="outline"
@@ -113,7 +114,7 @@ export default function ReleaseNotesDialog() {
             <Button type="button" onClick={() => void handleAcknowledge()} disabled={saving}>
               Got it
             </Button>
-          </div>
+          </DialogActionRow>
         </div>
       </DialogContent>
     </Dialog>

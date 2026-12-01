@@ -186,7 +186,9 @@ export function parseLocalDateOnly(value?: string): Date | null {
   const year = Number(match[1]);
   const monthIndex = Number(match[2]) - 1;
   const day = Number(match[3]);
-  const parsed = new Date(year, monthIndex, day);
+  if (year === 0) return null;
+  const parsed = new Date(2000, 0, 1);
+  parsed.setFullYear(year, monthIndex, day);
   if (!isValidDate(parsed)) return null;
   if (parsed.getFullYear() !== year || parsed.getMonth() !== monthIndex || parsed.getDate() !== day) {
     return null;

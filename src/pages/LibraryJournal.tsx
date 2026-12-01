@@ -469,7 +469,7 @@ export default function LibraryJournal() {
                                 </div>
                               )}
                             </div>
-                            <DialogFooter className="rj-books-filter-footer">
+                            <DialogFooter>
                               {tagFilterActive && (
                                 <Button type="button" variant="outline"
                                   onClick={() => changeTagFilters(() => [])}>Clear tags</Button>

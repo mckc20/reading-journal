@@ -26,6 +26,8 @@ import { WishlistBookDetail, wishlistCollectionHref } from "@/components/redesig
 import BookReadingProgress from "@/components/BookReadingProgress";
 import SendAttachmentDialog from "@/components/SendAttachmentDialog";
 import ReadingProgressDialog, { type ReadingProgressMode } from "@/components/ReadingProgressDialog";
+import { DetailAddPlan } from "@/components/reading-commitments/PlanDialog";
+import { DetailReadingPlans } from "@/components/reading-commitments/DetailReadingPlans";
 import { MoreReadingActions } from "@/components/redesign/MoreReadingActions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +54,7 @@ import {
   type JournalTimelineEntry,
 } from "@/lib/journal";
 import { BOOK_JOURNAL_HASH } from "@/lib/journalLinks";
+import { isPlanEligible } from "@/lib/readingCommitments";
 import {
   getTodayLocalDate,
 } from "@/lib/utils";
@@ -92,6 +95,7 @@ function BookDetailsContent({ onClose }: { onClose: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const wantsJournalEditor = searchParams.get("new") === "1";
   const addEntryButtonRef = useRef<HTMLButtonElement>(null);
+  const detailBody = useRef<HTMLDivElement>(null);
   const progressTriggerRef = useRef<HTMLButtonElement | null>(null);
   const {
     books,
@@ -127,6 +131,7 @@ function BookDetailsContent({ onClose }: { onClose: () => void }) {
   const [journalEntriesError, setJournalEntriesError] = useState<string | null>(null);
   const [sendAttachmentOpen, setSendAttachmentOpen] = useState(false);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [planSaved, setPlanSaved] = useState(false);
   const { authors } = useAuthorsContext();
   useEffect(() => {
     if (!book) return;
@@ -513,7 +518,7 @@ function BookDetailsContent({ onClose }: { onClose: () => void }) {
           </div>
           <BookProgress currentPage={currentPage} totalPages={book.total_pages} />
 
-          <div className="rj-detail-actions">
+          <div className="rj-detail-actions rj-reading-detail-actions">
             {isPaused ? (
               <Button type="button" onClick={() => void handleResume()}>
                 <BookOpen aria-hidden="true" />
@@ -560,7 +565,11 @@ function BookDetailsContent({ onClose }: { onClose: () => void }) {
               <NotebookPen aria-hidden="true" />
               Add entry
             </Button>
+            {isPlanEligible(book) && <DetailAddPlan book={book} onSaved={() => setPlanSaved(true)} />}
           </div>
+          {planSaved && <p role="status" className="rj-detail-notice text-sm">
+            Plan saved. <Link className="underline underline-offset-4" to="/goals-plans">View Goals &amp; Plans</Link>
+          </p>}
         </div>
       </section>
 
@@ -584,7 +593,9 @@ function BookDetailsContent({ onClose }: { onClose: () => void }) {
         description="Add a message, then pick the chat you want to send this book to."
         onSent={() => setShareStatus("Book sent to chat.")}
       />
-      <div className="rj-detail-body">
+      <div ref={detailBody} tabIndex={-1} className="rj-detail-body focus:outline-none">
+        {user && <DetailReadingPlans key={`${user.id}:${book.id}`} userId={user.id} subject={{ kind: "book", id: book.id }}
+          focusAfterRemove={() => detailBody.current?.focus({ preventScroll: true })} />}
         <BookDetailAbout book={book} />
 
         <section aria-labelledby={`${headingId}-progress`}>

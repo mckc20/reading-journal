@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, Mail, MessageCircle, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BookCover } from '@/components/reading-journal/BookCover';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogActionRow, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { HomePost } from './HomeCards';
 import './redesign.css';
 
@@ -48,7 +48,7 @@ function SharePostForm({ post, onShare, onClose, onPendingChange }: {
       <span className="rj-share-destination-placeholder" aria-hidden="true" />
     </div>
     {error && <p role="alert">{error}</p>}
-    <div className="rj-progress-footer"><Button variant="outline" type="button" disabled={sharing} onClick={onClose}>Cancel</Button><Button type="submit" disabled={!destination || sharing}>{sharing ? 'Sharing…' : 'Share'}</Button></div>
+    <DialogActionRow className="pt-1.5"><Button variant="outline" type="button" disabled={sharing} onClick={onClose}>Cancel</Button><Button type="submit" disabled={!destination || sharing}>{sharing ? 'Sharing…' : 'Share'}</Button></DialogActionRow>
   </form>;
 }
 
@@ -69,7 +69,7 @@ export function SharePostDialog({ post, onShare, initiallyOpen = false, open: co
 
   return <Dialog open={open} onOpenChange={next => { if (!sharing) setOpen(next); }}>
     {trigger !== null && <DialogTrigger asChild>{trigger ?? <Button variant="outline"><Share2 />Share post</Button>}</DialogTrigger>}
-    <DialogContent className="rj-redesign rj-share-dialog" showCloseButton={!sharing} onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }} onEscapeKeyDown={event => { if (sharing) event.preventDefault(); }} onPointerDownOutside={event => { if (sharing) event.preventDefault(); }}>
+    <DialogContent className="rj-redesign rj-share-dialog" closeDisabled={sharing} onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }} onEscapeKeyDown={event => { if (sharing) event.preventDefault(); }} onPointerDownOutside={event => { if (sharing) event.preventDefault(); }}>
       <DialogTitle>Share this post</DialogTitle>
       <DialogDescription className="sr-only">Choose how to share this post, then confirm with Share.</DialogDescription>
       <SharePostForm post={post} onShare={onShare} onClose={() => setOpen(false)} onPendingChange={setSharing} />

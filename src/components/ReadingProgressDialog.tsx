@@ -73,7 +73,7 @@ export default function ReadingProgressDialog({
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent
         className="rj-progress-dialog"
-        showCloseButton={!saving}
+        closeDisabled={saving}
         onClick={(event) => event.stopPropagation()}
         onCloseAutoFocus={handleCloseAutoFocus}
       >

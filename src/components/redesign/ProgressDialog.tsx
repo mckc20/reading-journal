@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogActionRow, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import type { HomeBook } from './HomeCards';
 import { ProgressBookSummary, ProgressWheels } from './ProgressFields';
 import './redesign.css';
@@ -37,7 +37,7 @@ function ProgressForm({ book, onSave, onClose, initialDraft }: { book: HomeBook;
       hours={hours} minutes={minutes} disabled={saving} errorId={error ? errorId : undefined}
       onPageChange={setPage} onHoursChange={setHours} onMinutesChange={setMinutes} />
     {error && <p role="alert" id={errorId}>{error}</p>}
-    <div className="rj-progress-footer"><Button variant="outline" type="button" disabled={saving} onClick={onClose}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button></div>
+    <DialogActionRow className="pt-1.5"><Button variant="outline" type="button" disabled={saving} onClick={onClose}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button></DialogActionRow>
   </form>;
 }
 
@@ -53,7 +53,7 @@ export function ProgressDialog({ book, onSave, initiallyOpen = false, open: cont
   const [saving, setSaving] = useState(false);
   return <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
     {trigger !== null && <DialogTrigger asChild>{trigger ?? <Button>Update Progress</Button>}</DialogTrigger>}
-    <DialogContent className="rj-redesign rj-progress-dialog" showCloseButton={!saving} onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }} onEscapeKeyDown={event => { if (saving) event.preventDefault(); }} onPointerDownOutside={event => { if (saving) event.preventDefault(); }}>
+    <DialogContent className="rj-redesign rj-progress-dialog" closeDisabled={saving} onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }} onEscapeKeyDown={event => { if (saving) event.preventDefault(); }} onPointerDownOutside={event => { if (saving) event.preventDefault(); }}>
       <DialogTitle>Update Progress</DialogTitle>
       <DialogDescription className="sr-only">Record the page you reached and, optionally, your reading time. Scroll the wheels, use arrow keys or type digits to choose a value.</DialogDescription>
       <ProgressForm book={book} initialDraft={initialDraft} onClose={() => setOpen(false)} onSave={async draft => { setSaving(true); try { await onSave(draft); } finally { setSaving(false); } }} />

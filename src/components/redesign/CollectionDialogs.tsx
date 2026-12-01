@@ -197,7 +197,7 @@ export function ConfirmCollectionChange({ title, description, action, failure, o
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <CollectionDialogContent showCloseButton={!pending}
+    <CollectionDialogContent closeDisabled={pending}
       onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={event => {
         event.preventDefault();
         cancel.current?.focus();
@@ -208,8 +208,8 @@ export function ConfirmCollectionChange({ title, description, action, failure, o
       </DialogHeader>
       {error && <p role="alert" className="text-destructive">{failure}</p>}
       <DialogFooter>
-        <Button ref={cancel} variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
         <Button variant="destructive" disabled={pending} onClick={() => void confirm()}>{pending ? "Saving…" : action}</Button>
+        <Button ref={cancel} variant="outline" disabled={pending} onClick={onClose}>Cancel</Button>
       </DialogFooter>
     </CollectionDialogContent>
   </Dialog>;

@@ -178,6 +178,7 @@ export function EditJournalTagDialog({ tag, names, onClose, onCloseAutoFocus, on
 }
 
 export function DeleteJournalTagDialog({ tag, onClose, onCloseAutoFocus, onSaved }: DialogProps) {
+  const cancel = useRef<HTMLButtonElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
@@ -197,15 +198,18 @@ export function DeleteJournalTagDialog({ tag, onClose, onCloseAutoFocus, onSaved
 
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !deleting) onClose(); }}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus} showCloseButton={false}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} closeDisabled={deleting} onOpenAutoFocus={event => {
+        event.preventDefault();
+        cancel.current?.focus();
+      }}>
         <DialogTitle>Delete {formatJournalTag(tag)}?</DialogTitle>
         <DialogDescription>This removes the tag from every journal entry that uses it.</DialogDescription>
         {error && <p role="alert" className="text-destructive">{error}</p>}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={deleting} onClick={onClose}>Cancel</Button>
           <Button type="button" variant="destructive" disabled={deleting} onClick={() => void remove()}>
             {deleting ? "Deleting…" : "Delete tag"}
           </Button>
+          <Button ref={cancel} type="button" variant="outline" disabled={deleting} onClick={onClose}>Cancel</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

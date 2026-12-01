@@ -61,7 +61,7 @@ export function LibraryBookFilters({ filters, options, count, onToggle, onClear,
           </div>
         </fieldset>)}
       </div>
-      <DialogFooter className="rj-books-filter-footer">
+      <DialogFooter>
         <Button type="button" variant="outline" onClick={onClear} disabled={count === 0}>Clear filters</Button>
         <DialogClose asChild><Button type="button" className="rounded-full">Done</Button></DialogClose>
       </DialogFooter>

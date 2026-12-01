@@ -4,6 +4,7 @@ import { MessageSquare, Send, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogActionRow,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -186,7 +187,7 @@ export default function SendAttachmentDialog({
 
           {error && <p className="text-sm text-destructive">{error}</p>}
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <DialogActionRow>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -194,7 +195,7 @@ export default function SendAttachmentDialog({
               <Send className="mr-2 h-4 w-4" />
               {sending ? "Sending..." : "Send attachment"}
             </Button>
-          </div>
+          </DialogActionRow>
         </div>
       </DialogContent>
     </Dialog>

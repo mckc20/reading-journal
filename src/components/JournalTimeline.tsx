@@ -1855,6 +1855,7 @@ export default function JournalTimeline({
   const [optimisticUncompressedReadingLogIds, setOptimisticUncompressedReadingLogIds] = useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
   const [pendingRelationshipAction, setPendingRelationshipAction] = useState<PendingRelationshipAction | null>(null);
+  const cancelUnattach = useRef<HTMLButtonElement>(null);
   const [attachingEntry, setAttachingEntry] = useState<ManualJournalTimelineEntry | null>(null);
   const [attachingError, setAttachingError] = useState<string | null>(null);
   const [attachingBusyEntryId, setAttachingBusyEntryId] = useState<string | null>(null);
@@ -3051,21 +3052,24 @@ export default function JournalTimeline({
       </Dialog>
 
       <Dialog open={Boolean(pendingRelationshipAction)} onOpenChange={(open) => !open && setPendingRelationshipAction(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" onOpenAutoFocus={event => {
+          event.preventDefault();
+          cancelUnattach.current?.focus();
+        }}>
           <DialogHeader>
             <DialogTitle>Unattach this note?</DialogTitle>
             <DialogDescription>This will remove the note from its parent entry and turn it into a normal journal entry.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setPendingRelationshipAction(null)}>
-              Cancel
-            </Button>
             <Button
               type="button"
               disabled={pendingRelationshipAction ? busyEntryId === pendingRelationshipAction.entry.id : false}
               onClick={() => void confirmPendingRelationshipAction()}
             >
               Unattach
+            </Button>
+            <Button ref={cancelUnattach} type="button" variant="outline" onClick={() => setPendingRelationshipAction(null)}>
+              Cancel
             </Button>
           </DialogFooter>
         </DialogContent>
