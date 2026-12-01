@@ -1,5 +1,6 @@
 import JournalEntryMediaContent from "@/components/JournalEntryMediaContent";
 import { JournalEntryTagLink } from "@/components/JournalEntryTagLink";
+import JournalReviewHeading from "@/components/JournalReviewHeading";
 import QuoteBlock, { ClosingQuoteMark } from "@/components/QuoteBlock";
 import { formatJournalDate, getJournalEntryTags, getManualJournalEntryRecord, type JournalTimelineEntry } from "@/lib/journal";
 import { visibleJournalTags } from "@/lib/journalTags";
@@ -45,19 +46,6 @@ export function JournalEntryReadButton({ date, onRead }: {
   );
 }
 
-function titleForEntry(entry: JournalTimelineEntry): ReactNode {
-  if (entry.source === "generated_book_event") return entry.label;
-  if (entry.type !== "review") return "";
-  if (entry.source === "book_note" && entry.relatedBookTitle) {
-    return (
-      <>
-        Review of <span className="font-serif italic">{entry.relatedBookTitle}</span>
-      </>
-    );
-  }
-  return "Review";
-}
-
 function contentForEntry(entry: JournalTimelineEntry): string {
   return entry.source === "generated_book_event" ? entry.description ?? "" : getManualJournalEntryRecord(entry).content;
 }
@@ -72,7 +60,6 @@ function mediaForEntry(entry: JournalTimelineEntry) {
 
 export default function JournalEntryCard({ entry, date, onRead, actions, showTags = true }: JournalEntryCardProps) {
   const tags = visibleJournalTags(getJournalEntryTags(entry));
-  const title = titleForEntry(entry);
   const media = mediaForEntry(entry);
 
   return (
@@ -90,7 +77,10 @@ export default function JournalEntryCard({ entry, date, onRead, actions, showTag
       )}
 
       <JournalEntryDate date={date} />
-      {title && <h3 className="mb-3 pr-8 text-sm font-medium">{title}</h3>}
+      {entry.source === "generated_book_event" && entry.label && (
+        <h3 className="mb-3 pr-8 text-sm font-medium">{entry.label}</h3>
+      )}
+      <JournalReviewHeading entry={entry} as="h3" className="mb-3" />
 
       {entry.type === "passage" ? (
         <QuoteBlock

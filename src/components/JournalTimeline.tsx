@@ -29,6 +29,7 @@ import FormattedNoteContent from "@/components/FormattedNoteContent";
 import JournalEntryMediaContent from "@/components/JournalEntryMediaContent";
 import JournalEntryCard, { JournalEntryDate, JournalEntryExcerpt, JournalEntryReadButton } from "@/components/JournalEntryCard";
 import { JournalEntryTagLink } from "@/components/JournalEntryTagLink";
+import JournalReviewHeading from "@/components/JournalReviewHeading";
 import { MetadataLink } from "@/components/LinkedMetadata";
 import QuoteBlock from "@/components/QuoteBlock";
 import { Button } from "@/components/ui/button";
@@ -262,31 +263,12 @@ function TimelineTags({ entry }: { entry: ManualJournalTimelineEntry }) {
   );
 }
 
-function reviewBookTitle(entry: JournalTimelineEntry): string | null {
-  return isBookJournalEntryRecordEntry(entry) ? entry.relatedBookTitle ?? null : null;
-}
-
 function isRelatedBookEntry(entry: JournalTimelineEntry): boolean {
   return isBookJournalEntryRecordEntry(entry) && Boolean(entry.relatedContext);
 }
 
 function isEntityOwnedEntry(entry: JournalTimelineEntry): boolean {
   return isSeriesJournalEntryRecordEntry(entry) || isAuthorJournalEntryRecordEntry(entry);
-}
-
-function displayEntryTitle(entry: JournalTimelineEntry): ReactNode | null {
-  if (isGeneratedBookEntry(entry)) return entry.label;
-  if (entry.type !== "review") return null;
-  const title = reviewBookTitle(entry);
-  if (title) {
-    return (
-      <>
-        Review of <span className="font-serif italic">{title}</span>
-      </>
-    );
-  }
-
-  return "Review";
 }
 
 function isSavedEntry(entry: JournalTimelineEntry): boolean {
@@ -769,9 +751,6 @@ function JournalNoteEntry({
           onDelete={onDelete}
           allowAttach={allowAttach}
         />
-        {displayEntryTitle(entry) && (
-          <p className="mb-2 text-sm font-medium leading-snug">{displayEntryTitle(entry)}</p>
-        )}
         <JournalEntryMediaContent
           markdown={note.content}
           media={getManualNoteMedia(entry)}
@@ -919,9 +898,7 @@ function JournalReviewEntry({
           onDelete={onDelete}
           allowAttach={allowAttach}
         />
-        {displayEntryTitle(entry) && (
-          <p className="mb-2 text-sm font-medium leading-snug">{displayEntryTitle(entry)}</p>
-        )}
+        <JournalReviewHeading entry={entry} className="mb-2" />
         <JournalEntryMediaContent
           markdown={note.content}
           media={getManualNoteMedia(entry)}
@@ -1426,7 +1403,6 @@ function NotebookEntryContent({
   textClassName?: string;
 }) {
   const note = getManualNote(entry);
-  const title = displayEntryTitle(entry);
   const media = getManualNoteMedia(entry);
   const content = compact ? (
     <>
@@ -1467,7 +1443,7 @@ function NotebookEntryContent({
 
   return (
     <div className="space-y-2">
-      {title && <p className={cn("font-medium", textClassName)}>{title}</p>}
+      <JournalReviewHeading entry={entry} />
       {content}
       {entry.type === "review" && note.attribution && (
         <p className="font-serif text-xs italic text-muted-foreground">- {note.attribution}</p>
@@ -3018,7 +2994,7 @@ export default function JournalTimeline({
                   </>
                 ) : (
                   <div className="space-y-2">
-                    <p className={cn("font-medium", readerTextClassName)}>{displayEntryTitle(readingEntry)}</p>
+                    <p className={cn("font-medium", readerTextClassName)}>{readingEntry.label}</p>
                     <FormattedNoteContent markdown={readingText} className={readerTextClassName} />
                   </div>
                 )}
