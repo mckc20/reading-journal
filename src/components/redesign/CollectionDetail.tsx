@@ -7,13 +7,16 @@ import type { Series } from '@/types';
 import { LibraryBookFilters } from './LibraryBookFilters';
 import { useLibraryBookFilters } from './useLibraryBookFilters';
 import { EmptyState } from '@/components/reading-journal/EmptyState';
-import type { CollectionBookChanges, CustomCollection } from '@/lib/customCollections';
-import { belongsToCollection, formatCollectionBookCount, type CollectionId } from '@/lib/libraryCollections';
+import { collectionItemKey, type CollectionContentsChanges, type CustomCollection } from '@/lib/customCollections';
+import { belongsToCollection, formatCollectionContentsCount, type CollectionId } from '@/lib/libraryCollections';
+import { getSeriesCardStatus, getSeriesAuthors } from '@/lib/seriesDetails';
 import { compareLibraryItems, librarySorts, type LibrarySort } from '@/lib/libraryTabs';
+import type { LibrarySeriesSource } from '@/pages/library/useLibrarySeries';
 import { collectionDialogFocus, ConfirmCollectionChange } from './CollectionDialogs';
 import { CollectionBookPicker } from './CollectionBookPicker';
 import { CollectionSearch } from './CollectionSearch';
-import { LibraryBookList } from './LibraryBookList';
+import { LibraryBookRow } from './LibraryBookList';
+import { LibrarySeriesRow } from './LibrarySeriesEntries';
 import type { OpenCollectionBookForm } from './CollectionBooksField';
 import { EditCollectionDialog } from './EditCollectionDialog';
 import { LibrarySortControl } from './LibrarySortControl';
@@ -23,6 +26,7 @@ export interface CollectionActions {
   onCreateBook: (collection: CollectionId, trigger: HTMLElement) => void;
   onCreateCustomBook?: OpenCollectionBookForm;
   onAddBook: (collection: CollectionId, bookId: string) => Promise<void>;
+  onOpenSeries?: (id: string) => void;
 }
 
 const noBooks: LibraryPreviewBook[] = [];
@@ -31,14 +35,17 @@ type CollectionSort = (typeof customSorts)[number]['value'];
 
 export function CollectionDetail({
   collection, customBooks = noBooks, books, loading, error, onRetry, onOpenBook, onBack,
-  initialSort, actions, series, onEdit, onDelete, onSetMembership, onSaveBooks,
+  initialSort, actions, series, seriesSource, memberSeries, positions, onEdit, onDelete, onSetMembership, onSaveContents,
 }: {
   collection: CollectionId | CustomCollection;
   customBooks?: LibraryPreviewBook[];
+  seriesSource?: LibrarySeriesSource;
+  memberSeries?: ReadonlyMap<string, unknown>;
+  positions?: ReadonlyMap<string, number>;
   onEdit?: (name: string, description: string) => Promise<CustomCollection>;
   onDelete?: () => Promise<void>;
   onSetMembership?: (bookId: string, included: boolean) => Promise<void>;
-  onSaveBooks?: (changes: CollectionBookChanges) => Promise<void>;
+  onSaveContents?: (changes: CollectionContentsChanges) => Promise<void>;
   onBack: () => void;
   initialSort: LibrarySort;
   actions: CollectionActions;
@@ -59,8 +66,38 @@ export function CollectionDetail({
   const members = useMemo(() => builtIn ? books.filter(book => belongsToCollection(builtIn, book)) : customBooks,
     [builtIn, books, customBooks]);
   const { filters, chips, options, filteredBooks, toggleFilter, clearFilters } = useLibraryBookFilters(members, series);
-  const visible = filteredBooks.filter(book => `${book.title} ${book.author}`.toLocaleLowerCase().includes(needle));
-  if (sort !== 'custom') visible.sort((a, b) => compareLibraryItems(a, b, sort));
+  const seriesGroups = seriesSource?.groups.filter(group => memberSeries?.has(group.seriesId)) ?? [];
+  const hasSeries = Boolean(memberSeries?.size);
+  const seriesLoading = hasSeries && seriesSource?.loading;
+  const seriesError = hasSeries && seriesSource?.error;
+  const collectionLoading = loading || seriesLoading;
+  const collectionError = error || seriesError;
+  const showBookFilters = Boolean(builtIn || members.length || loading || error);
+  const openSeries = actions.onOpenSeries;
+  const seriesDates = new Map(series?.map(item => [item.id, item.created_at]));
+  const seriesEntries = seriesLoading || seriesError || !openSeries ? [] : seriesGroups.map(group => ({
+    id: group.seriesId,
+    title: group.name,
+    author: getSeriesAuthors(group.books).join(', '),
+    addedAt: seriesDates.get(group.seriesId),
+    books: group.books,
+    favorite: group.isFavorite,
+    status: getSeriesCardStatus(group.books),
+  }));
+  const visible = [
+    ...(loading || error ? [] : filteredBooks).map(book => ({ kind: 'book' as const, item: book })),
+    ...seriesEntries.map(entry => ({ kind: 'series' as const, item: entry })),
+  ].filter(({ item }) => `${item.title} ${item.author}`.toLocaleLowerCase().includes(needle));
+  function position(kind: 'book' | 'series', id: string) {
+    return positions?.get(collectionItemKey({ kind, id })) ?? Number.MAX_SAFE_INTEGER;
+  }
+
+  const memberKeys = [
+    ...members.map(book => ({ kind: 'book' as const, id: book.id })),
+    ...seriesGroups.map(group => ({ kind: 'series' as const, id: group.seriesId })),
+  ].sort((a, b) => position(a.kind, a.id) - position(b.kind, b.id)).map(collectionItemKey);
+  visible.sort((a, b) => sort === 'custom' ? position(a.kind, a.item.id) - position(b.kind, b.item.id)
+    : compareLibraryItems(a.item, b.item, sort));
   const candidates = pickerOpen && builtIn
     ? books.filter(book => book.status !== 'Wishlist' && !belongsToCollection(builtIn, book))
       .sort((a, b) => compareLibraryItems(a, b, 'title'))
@@ -88,7 +125,8 @@ export function CollectionDetail({
           </Button>
           <div className="rj-collection-heading">
             <h1 id={headingId} ref={heading} tabIndex={-1}>{title}</h1>
-            {!loading && !error && <p className="rj-muted rj-collection-count">{formatCollectionBookCount(members.length)}</p>}
+            {!loading && !error && !seriesLoading && !seriesError &&
+              <p className="rj-muted rj-collection-count">{formatCollectionContentsCount(members.length, seriesGroups.length)}</p>}
             {typeof collection !== 'string' && collection.description && <p className="rj-collection-description">{collection.description}</p>}
           </div>
         </div>
@@ -106,7 +144,7 @@ export function CollectionDetail({
               }}><Library size={16} aria-hidden="true" />Choose from library</DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Root>}
-          {((onEdit && onSaveBooks) || onDelete) && <DropdownMenu.Root modal={false} onOpenChange={open => { if (open) menuAction.current = null; }}>
+          {((onEdit && onSaveContents) || onDelete) && <DropdownMenu.Root modal={false} onOpenChange={open => { if (open) menuAction.current = null; }}>
             <DropdownMenu.Trigger asChild>
               <Button ref={collectionActionsTrigger} type="button" variant="ghost" size="icon-lg" className="size-11"
                 aria-label="More collection actions">
@@ -115,7 +153,7 @@ export function CollectionDetail({
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content className="rj-add-menu" align="end" sideOffset={6} onCloseAutoFocus={handleMenuCloseAutoFocus}>
-                {onEdit && onSaveBooks && <DropdownMenu.Item onSelect={() => { menuAction.current = () => setDialog('edit'); }}>
+                {onEdit && onSaveContents && <DropdownMenu.Item onSelect={() => { menuAction.current = () => setDialog('edit'); }}>
                   <Pencil size={16} aria-hidden="true" />Edit collection
                 </DropdownMenu.Item>}
                 {onDelete && <DropdownMenu.Item className="text-destructive" onSelect={() => { menuAction.current = () => setDialog('delete'); }}>
@@ -127,43 +165,52 @@ export function CollectionDetail({
         </div>
       </div>
     </header>
-    <CollectionSearch collection={collection === 'Favorites' ? 'Favorite books' : `${title} books`}
+    <CollectionSearch collection={collection === 'Favorites' ? 'Favorite books' : builtIn ? `${title} books` : title}
       query={query} onQueryChange={setQuery}>
       {({ desktopSearch }) => <>
         <div className="rj-library-books-toolbar rj-collection-book-tools">
           <div className="rj-library-search-toolbar">{desktopSearch}</div>
-          <LibrarySortControl value={sort} onChange={setSort} options={builtIn ? librarySorts : customSorts} />
-          <LibraryBookFilters filters={filters} options={options} count={chips.length} onToggle={toggleFilter}
-            onClear={() => clearFilters()} />
+          {(showBookFilters || seriesGroups.length > 0) &&
+            <LibrarySortControl value={sort} onChange={setSort} options={builtIn ? librarySorts : customSorts} />}
+          {showBookFilters && <LibraryBookFilters filters={filters} options={options} count={chips.length} onToggle={toggleFilter}
+            onClear={() => clearFilters()} />}
         </div>
-        {chips.length > 0 && <div className="mb-4">
+        {showBookFilters && chips.length > 0 && <div className="mb-4">
           <LibraryFilterChips chips={chips.map(chip => ({ label: chip.label, onRemove: () => clearFilters(chip.keys) }))}
             onClear={() => clearFilters()} />
         </div>}
-        {loading ? <p role="status">Loading books…</p>
-          : error ? <EmptyState title="Your collection couldn’t load" message={<span role="alert">{error}</span>}
-            action={<Button onClick={onRetry}>Try again</Button>} />
-          : visible.length ? <div className="rj-library-books-panel">
-            <LibraryBookList books={visible} onOpenBook={onOpenBook} />
-          </div>
-          : needle || chips.length > 0 ? <EmptyState title="No books found" message="Try another search or clear the filters."
+        {collectionLoading && <p role="status">{builtIn ? 'Loading books…' : 'Loading collection…'}</p>}
+        {!collectionLoading && collectionError && <EmptyState title={error ? 'Your collection couldn’t load' : 'Your series couldn’t load'}
+          message={<span role="alert">{collectionError}</span>}
+          action={<Button onClick={error ? onRetry : seriesSource?.onRetry}>Try again</Button>} />}
+        {visible.length > 0 && <div className="rj-library-books-panel">
+          <ul className="rj-library-list" data-view="list" aria-label={builtIn ? 'Library books' : 'Collection items'}>
+            {visible.map(({ kind, item }) => <li key={`${kind}/${item.id}`}>
+              {kind === 'book' ? <LibraryBookRow book={item} onOpenBook={onOpenBook} />
+                : openSeries && <LibrarySeriesRow entry={item} onOpen={openSeries} />}
+            </li>)}
+          </ul>
+        </div>}
+        {!visible.length && !collectionLoading && !collectionError && (needle || chips.length > 0
+          ? <EmptyState title={builtIn ? 'No books found' : 'No items found'} message="Try another search or clear the filters."
             action={<Button variant="outline" onClick={() => { setQuery(''); clearFilters(); }}>Clear search and filters</Button>} />
-          : <EmptyState title="No books here yet" message={builtIn
-            ? "Use Add book to add to this collection."
-            : "Use Edit collection in the collection actions menu to add books."} />}
+          : <EmptyState title={builtIn ? 'No books here yet' : 'This collection is empty'} message={builtIn
+            ? 'Use Add book to add to this collection.'
+            : 'Use Edit collection in the collection actions menu to add books or series.'} />)}
       </>}
     </CollectionSearch>
     {pickerOpen && builtIn && <CollectionBookPicker collection={builtIn}
       books={candidates} onAdd={id => actions.onAddBook(builtIn, id)}
       onClose={() => setPickerOpen(false)}
       onCloseAutoFocus={collectionDialogFocus(addTrigger.current, heading.current)} />}
-    {typeof collection !== 'string' && onEdit && onSetMembership && onSaveBooks &&
+    {typeof collection !== 'string' && seriesSource && onEdit && onSetMembership && onSaveContents &&
       <EditCollectionDialog open={dialog === 'edit'} collection={collection} books={books}
-        memberBooks={customBooks} loading={loading} error={error} onRetry={onRetry}
-        onSaveDetails={onEdit} onSetMembership={onSetMembership} onSaveBooks={onSaveBooks} onCreateBook={actions.onCreateCustomBook}
+        memberKeys={memberKeys} loading={loading} error={error} onRetry={onRetry}
+        seriesSource={seriesSource}
+        onSaveDetails={onEdit} onSetMembership={onSetMembership} onSaveContents={onSaveContents} onCreateBook={actions.onCreateCustomBook}
         onClose={() => setDialog(null)} onCloseAutoFocus={collectionDialogFocus(collectionActionsTrigger.current, heading.current)} />}
     {dialog === 'delete' && onDelete && <ConfirmCollectionChange title="Delete collection?"
-      description={`“${title}” will be deleted. Its books will stay in your library or wishlist.`}
+      description={`“${title}” will be deleted. Its books and series will stay in your library or wishlist.`}
       action="Delete collection" failure="Couldn’t delete this collection. Try again." onConfirm={onDelete}
       onClose={() => setDialog(null)} onCloseAutoFocus={collectionDialogFocus(collectionActionsTrigger.current, heading.current)} />}
   </section>;

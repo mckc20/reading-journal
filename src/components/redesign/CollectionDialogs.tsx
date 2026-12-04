@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { LibraryBig } from "lucide-react";
 import SaveCancelBar from "@/components/SaveCancelBar";
 import { Button } from "@/components/ui/button";
@@ -7,10 +7,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDialogVisualViewport } from "@/hooks/useDialogVisualViewport";
 import { toLibraryBook } from "@/pages/library/useLibraryBooks";
-import { CollectionBooksField, useCollectionBookCreation, type OpenCollectionBookForm } from "./CollectionBooksField";
+import { CollectionItemsField, useCollectionBookCreation, type OpenCollectionBookForm } from "./CollectionBooksField";
 import { CreationDialogContent } from "./CreationDialogContent";
 import type { LibraryPreviewBook } from "./LibraryPreview";
-import type { CustomCollection } from "@/lib/customCollections";
+import { collectionContentsChanges, collectionItemKey, type CollectionContentsChanges, type CustomCollection } from "@/lib/customCollections";
+import type { LibrarySeriesSource } from "@/pages/library/useLibrarySeries";
 import "./collections-preview.css";
 
 export function CollectionDialogContent({ className, ...props }: ComponentProps<typeof DialogContent>) {
@@ -58,14 +59,17 @@ interface InitialCollectionBooks {
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
-  onSaveOrder: (collectionId: string, bookIds: string[]) => Promise<void>;
-  onOpen: (collectionId: string) => void;
 }
 
-export function CollectionFormDialog({ initialBooks, onCreateBook, onSave, onClose, onCloseAutoFocus }: {
+export function CollectionFormDialog({
+  initialBooks, seriesSource, onCreateBook, onSave, onSaveContents, onOpen, onClose, onCloseAutoFocus,
+}: {
   initialBooks: InitialCollectionBooks;
+  seriesSource: LibrarySeriesSource;
   onCreateBook?: OpenCollectionBookForm;
   onSave: (name: string, description: string) => Promise<CustomCollection>;
+  onSaveContents: (collectionId: string, changes: CollectionContentsChanges) => Promise<void>;
+  onOpen: (collectionId: string) => void;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
@@ -77,41 +81,41 @@ export function CollectionFormDialog({ initialBooks, onCreateBook, onSave, onClo
   const [created, setCreated] = useState<CustomCollection>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const selected = new Set(orderedIds);
-  const booksById = useMemo(() => new Map([...newBooks, ...initialBooks.books].map(book => [book.id, book])),
-    [newBooks, initialBooks.books]);
-  const books = useMemo(() => [...booksById.values()], [booksById]);
-  const selectedBooks = orderedIds.flatMap(id => booksById.get(id) ?? []);
+  const books = [...new Map([...newBooks, ...initialBooks.books].map(book => [book.id, book])).values()];
+  const hasSelection = orderedIds.length > 0;
+  const selectionUnavailable = hasSelection && Boolean(
+    initialBooks.loading || initialBooks.error || seriesSource.loading || seriesSource.error,
+  );
 
-  function toggleBook(id: string, included: boolean) {
+  function toggleItem(id: string, included: boolean) {
     setOrderedIds(ids => {
-      if (!included) return ids.filter(bookId => bookId !== id);
+      if (!included) return ids.filter(itemId => itemId !== id);
       return ids.includes(id) ? ids : [...ids, id];
     });
   }
 
   function close() {
-    if (created) initialBooks.onOpen(created.id);
+    if (created) onOpen(created.id);
     onClose();
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || selectionUnavailable || (created && !hasSelection)) return;
     setPending(true);
     setError("");
     try {
       const saved = created ?? await onSave(details.name, details.description);
-      if (selectedBooks.length) {
+      if (hasSelection) {
         try {
-          await initialBooks.onSaveOrder(saved.id, selectedBooks.map(book => book.id));
+          await onSaveContents(saved.id, collectionContentsChanges([], orderedIds));
         } catch {
           setCreated(saved);
-          setError("Collection created, but the books couldn’t be saved. Try again.");
+          setError("Collection created, but the selection couldn’t be saved. Try again.");
           return;
         }
       }
-      initialBooks.onOpen(saved.id);
+      onOpen(saved.id);
       onClose();
     } catch (error) {
       setError(error instanceof Error ? error.message : "Couldn’t save this collection. Try again.");
@@ -124,28 +128,28 @@ export function CollectionFormDialog({ initialBooks, onCreateBook, onSave, onClo
     openBook: onCreateBook,
     onCreated: (book, warning) => {
       setNewBooks(current => [...current, toLibraryBook(book)]);
-      toggleBook(book.id, true);
+      toggleItem(collectionItemKey({ kind: "book", id: book.id }), true);
       if (warning) setCoverWarnings(current => [...current, { id: book.id, message: warning }]);
     },
     onCloseAutoFocus,
     disabled: pending,
   });
 
-  const descriptionInfo = created ? `“${created.name}” is ready. You can retry adding books or open the collection.`
+  const descriptionInfo = created ? `“${created.name}” is ready. You can retry adding your selection or open the collection.`
     : "Give your collection a name and an optional description.";
   const fields = <>
     {!created && <CollectionFields details={details} onChange={setDetails} readOnly={pending} />}
-    <CollectionBooksField books={books} selected={selected} selectedBooks={selectedBooks} query={query}
-      onQueryChange={setQuery} onToggle={toggleBook} onReorder={setOrderedIds}
+    <CollectionItemsField books={books} seriesSource={seriesSource} orderedIds={orderedIds} query={query}
+      onQueryChange={setQuery} onToggle={toggleItem} onReorder={setOrderedIds}
       onCreateBook={bookCreation.createBook} createTrigger={bookCreation.createTrigger}
       loading={initialBooks.loading} error={initialBooks.error} onRetry={initialBooks.onRetry} disabled={pending}>
       {coverWarnings.map(warning => <p key={warning.id} role="status" className="break-words">{warning.message}</p>)}
-    </CollectionBooksField>
+    </CollectionItemsField>
   </>;
 
   return <Dialog open={!bookCreation.creating} onOpenChange={open => { if (!open && !pending) close(); }}>
     <CreationDialogContent
-      title={created ? "Add books" : "Add collection"}
+      title={created ? "Add to collection" : "Add collection"}
       description={descriptionInfo}
       icon={LibraryBig}
       fitVisualViewport
@@ -160,7 +164,7 @@ export function CollectionFormDialog({ initialBooks, onCreateBook, onSave, onClo
           onCancel={close}
           cancelLabel={created ? "Open collection" : "Cancel"}
           saving={pending}
-          saveDisabled={Boolean(created && !selectedBooks.length)}
+          saveDisabled={selectionUnavailable || Boolean(created && !hasSelection)}
           saveLabel={created ? "Retry adding" : "Create collection"}
         >
           {error && <p role="alert" className="max-h-16 overflow-y-auto text-destructive [overflow-wrap:anywhere]">{error}</p>}

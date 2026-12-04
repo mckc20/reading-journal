@@ -380,7 +380,7 @@ function BookDetailsContent({ onClose }: { onClose: () => void }) {
             <DetailBack label="Book details" fallbackTo="/library" onClose={onClose} />
             <DetailActionsMenu
               kind="book"
-              collectionsBook={book}
+              collectionTarget={{ kind: "book", id: book.id }}
               label={book.title}
               shareAttachmentLabel="Send the book as attachment in a chat"
               onPause={isReading ? () => void handlePause() : undefined}

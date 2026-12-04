@@ -171,6 +171,12 @@ export function buildSeriesGroups(books: Book[], series: Series[], options: { in
   );
 }
 
+export function buildVisibleSeriesGroups(books: Book[], series: Series[]) {
+  const linkedIds = new Set(books.map(book => book.series_id));
+  const visibleSeries = series.filter(item => !item.is_wishlist_only || linkedIds.has(item.id));
+  return buildSeriesGroups(books, visibleSeries, { includeEmpty: true });
+}
+
 export function buildRatingGroups(books: Book[]): BookGroup[] {
   const groups: BookGroup[] = [];
   const favoriteBooks = sortBooksByTitle(books.filter((book) => book.is_favorite));

@@ -203,6 +203,11 @@ export function getDerivedSeriesStatus(books: Book[]): DerivedSeriesStatus {
   return "Not Started";
 }
 
+export function getSeriesCardStatus(books: Book[]): DerivedSeriesStatus | "Wishlist" {
+  const libraryBooks = books.filter(book => book.status !== "Wishlist");
+  return books.length && !libraryBooks.length ? "Wishlist" : getDerivedSeriesStatus(libraryBooks);
+}
+
 export function getSeriesPublicationRange(books: Book[]): string | null {
   const years = books
     .flatMap((book) => {

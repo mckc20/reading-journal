@@ -42,6 +42,7 @@ export function useSeries() {
     if (!user) return;
     const data = await fetchSeries();
     setSeries(data);
+    setError(null);
   }, [user]);
 
   return { series, loading, error, addSeries, editSeries, removeSeries, reload };
