@@ -461,6 +461,7 @@ function SeriesDetailsContent({ seriesId, onClose }: { seriesId?: string; onClos
           <DetailActionsMenu
             kind="series"
             label={seriesRecord.name}
+            collectionTarget={{ kind: "series", id: seriesRecord.id }}
             shareAttachmentLabel="Send the series as attachment in a chat"
             onEdit={(trigger) => {
               editTriggerRef.current = trigger ?? null;

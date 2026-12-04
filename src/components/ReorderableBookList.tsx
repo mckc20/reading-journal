@@ -13,14 +13,17 @@ interface ReorderableBook {
   title: string;
   author: string;
   cover?: string | null;
+  thumbnail?: ReactNode;
+  kindLabel?: string;
 }
 
-export function ReorderableBookList({ books, disabled, onReorder, onRemove, renderDetails }: {
+export function ReorderableBookList({ books, disabled, onReorder, onRemove, renderDetails, label = "Selected books" }: {
   books: readonly ReorderableBook[];
   disabled?: boolean;
   onReorder: (ids: string[]) => void;
   onRemove: (id: string, byKeyboard: boolean) => void;
   renderDetails?: (index: number) => ReactNode;
+  label?: string;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -37,12 +40,12 @@ export function ReorderableBookList({ books, disabled, onReorder, onRemove, rend
     if (from >= 0 && to >= 0) onReorder(arrayMove(ids, from, to));
   }}>
     <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-      <ul aria-label="Selected books" className="space-y-2">
+      <ul aria-label={label} className="space-y-2">
         {books.map((book, index) => (
           <ReorderableListRow key={book.id} id={book.id} title={book.title} disabled={disabled}
-            thumbnail={<BookCover src={book.cover} title={book.title} className="w-8 shrink-0" decorative />}
+            thumbnail={book.thumbnail ?? <BookCover src={book.cover} title={book.title} className="w-8 shrink-0" decorative />}
             actions={renderDetails?.(index)} onRemove={(byKeyboard) => onRemove(book.id, byKeyboard)}>
-            <p className="text-xs text-muted-foreground">{book.author || "Unknown author"}</p>
+            <p className="text-xs text-muted-foreground">{book.kindLabel && `${book.kindLabel} · `}{book.author || "Unknown author"}</p>
           </ReorderableListRow>
         ))}
       </ul>

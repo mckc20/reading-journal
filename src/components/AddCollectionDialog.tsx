@@ -4,6 +4,7 @@ import type { OpenCollectionBookForm } from "@/components/redesign/CollectionBoo
 import { CollectionFormDialog } from "@/components/redesign/CollectionDialogs";
 import { useCustomCollectionActions } from "@/hooks/useCustomCollections";
 import { useLibraryBooks } from "@/pages/library/useLibraryBooks";
+import { useLibrarySeries } from "@/pages/library/useLibrarySeries";
 
 export default function AddCollectionDialog({ openAddBook, onClose, onCloseAutoFocus }: {
   openAddBook: OpenCollectionBookForm;
@@ -12,7 +13,8 @@ export default function AddCollectionDialog({ openAddBook, onClose, onCloseAutoF
 }) {
   const navigate = useNavigate();
   const { books, loading, error, onRetry } = useLibraryBooks();
-  const { save, saveBooks } = useCustomCollectionActions();
+  const { source: seriesSource } = useLibrarySeries();
+  const { save, saveContents } = useCustomCollectionActions();
   const openingCollection = useRef(false);
 
   return <CollectionFormDialog onClose={onClose} onSave={save} onCreateBook={openAddBook}
@@ -20,15 +22,10 @@ export default function AddCollectionDialog({ openAddBook, onClose, onCloseAutoF
       if (openingCollection.current) event.preventDefault();
       else onCloseAutoFocus(event);
     }}
-    initialBooks={{
-      books,
-      loading,
-      error,
-      onRetry,
-      onSaveOrder: (collectionId, orderedIds) => saveBooks(collectionId, { orderedIds, addedIds: orderedIds, removedIds: [] }),
-      onOpen: id => {
-        openingCollection.current = true;
-        navigate(`/library/collections?collection=${encodeURIComponent(id)}`);
-      },
+    initialBooks={{ books, loading, error, onRetry }}
+    seriesSource={seriesSource} onSaveContents={saveContents}
+    onOpen={id => {
+      openingCollection.current = true;
+      navigate(`/library/collections?collection=${encodeURIComponent(id)}`);
     }} />;
 }

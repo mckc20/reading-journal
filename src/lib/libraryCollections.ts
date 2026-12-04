@@ -29,3 +29,13 @@ export function collectionMembershipUpdate(id: CollectionId): BookUpdate {
 export function formatCollectionBookCount(count: number) {
   return `${count} ${count === 1 ? "book" : "books"}`;
 }
+
+export function formatCollectionSeriesCount(count: number) {
+  return `${count} series`;
+}
+
+export function formatCollectionContentsCount(bookCount: number, seriesCount: number) {
+  if (!seriesCount) return formatCollectionBookCount(bookCount);
+  if (!bookCount) return formatCollectionSeriesCount(seriesCount);
+  return `${formatCollectionBookCount(bookCount)} · ${formatCollectionSeriesCount(seriesCount)}`;
+}

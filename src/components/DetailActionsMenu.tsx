@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ManageCollectionsDialog } from "@/components/redesign/ManageCollectionsDialog";
-import type { Book } from "@/types";
+import type { CollectionTarget } from "@/lib/customCollections";
 import { cn } from "@/lib/utils";
 
 type DetailKind = "book" | "author" | "series" | "genre";
@@ -33,7 +33,7 @@ interface DetailActionsMenuProps {
   onEdit?: (trigger?: HTMLElement) => void;
   onDuplicate?: (trigger?: HTMLElement) => void;
   onWishlist?: () => void;
-  collectionsBook?: Pick<Book, "id" | "title">;
+  collectionTarget?: CollectionTarget;
   onDelete?: (deleteLinkedBooks?: boolean) => void | Promise<void>;
   onSendAttachment?: () => void;
   deleteTitle?: string;
@@ -59,7 +59,7 @@ export default function DetailActionsMenu({
   onEdit,
   onDuplicate,
   onWishlist,
-  collectionsBook,
+  collectionTarget,
   onDelete,
   onSendAttachment,
   deleteTitle,
@@ -77,7 +77,7 @@ export default function DetailActionsMenu({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLinkedBooks, setDeleteLinkedBooks] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
-  const hasMoreActions = Boolean(onPause || onResume || onDuplicate || onWishlist || collectionsBook || onDelete || sourceUrl || onRemove);
+  const hasMoreActions = Boolean(onPause || onResume || onDuplicate || onWishlist || collectionTarget || onDelete || sourceUrl || onRemove);
 
   useEffect(() => {
     if (!shareOpen) setCopyStatus(null);
@@ -165,7 +165,7 @@ export default function DetailActionsMenu({
                   Move to Wishlist
                 </DropdownMenu.Item>
               )}
-              {collectionsBook && (
+              {collectionTarget && (
                 <DropdownMenu.Item onSelect={() => openDialog(() => setCollectionsOpen(true))}>
                   <ListPlus aria-hidden="true" className="size-4" />
                   Manage collections
@@ -191,7 +191,7 @@ export default function DetailActionsMenu({
         </DropdownMenu.Root>
       )}
 
-      {collectionsOpen && collectionsBook && <ManageCollectionsDialog book={collectionsBook}
+      {collectionsOpen && collectionTarget && <ManageCollectionsDialog target={collectionTarget} title={label}
         onClose={() => setCollectionsOpen(false)} onCloseAutoFocus={restoreTriggerFocus} />}
 
       {showShare && <Dialog open={shareOpen} onOpenChange={setShareOpen}>

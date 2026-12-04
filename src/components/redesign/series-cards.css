@@ -1,7 +1,8 @@
 .rj-series-card { position: relative; min-width: 0; }
 .rj-series-card-title { padding: 8px 2px 2px; }
-.rj-series-card[data-muted] .rj-series-card-title { color: var(--muted-foreground); }
+.rj-series-card[data-muted] :is(.rj-series-card-title, .rj-library-list-title) { color: var(--muted-foreground); }
 .rj-series-card[data-muted] .rj-series-cover-stack { filter: saturate(.4); opacity: .7; }
+.rj-library-list-row.rj-series-card .rj-library-list-media { flex-basis: 84px; width: 84px; }
 .rj-series-card-count { padding-inline: 2px; }
 .rj-series-shelf-card { width: 122px; flex-shrink: 0; }
 .rj-series-card-favorite { position: absolute; z-index: 10; inset-inline-end: 8px; bottom: 8px; width: 15px; height: 15px; fill: var(--favorite); color: var(--favorite); pointer-events: none; }
@@ -15,6 +16,7 @@
   background: var(--rj-cover-surface);
   overflow: hidden;
 }
+.rj-series-cover-stack.rj-library-series-thumbnail { aspect-ratio: 2 / 3; border-radius: 6px; }
 .rj-series-cover-mat {
   position: absolute;
   inset: min(8px, 8%);

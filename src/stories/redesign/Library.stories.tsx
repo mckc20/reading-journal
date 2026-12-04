@@ -13,8 +13,8 @@ import { LibrarySeriesEntries } from '@/components/redesign/LibrarySeriesEntries
 function SeriesReview({ onOpen }: { onOpen: (id: string) => void }) {
   const [query, setQuery] = useState('');
   const entries = [
-    { id: 'monk-robot', title: 'Monk & Robot', author: 'Becky Chambers', books: libraryBooks.slice(0, 1).map(book => ({ ...book, cover_url: book.cover })) },
-    { id: 'quiet-places', title: 'Quiet Places', author: 'Alex Rowan', books: libraryBooks.slice(2, 5).map(book => ({ ...book, cover_url: book.cover })) },
+    { id: 'monk-robot', title: 'Monk & Robot', author: 'Becky Chambers', status: 'Ongoing' as const, books: libraryBooks.slice(0, 1).map(book => ({ ...book, cover_url: book.cover })) },
+    { id: 'quiet-places', title: 'Quiet Places', author: 'Alex Rowan', status: 'Completed' as const, books: libraryBooks.slice(2, 5).map(book => ({ ...book, cover_url: book.cover })) },
   ].filter(entry => `${entry.title} ${entry.author}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <CollectionSearch collection="Series" query={query} onQueryChange={setQuery}>
     {({ desktopSearch }) => <div className="rj-library-preview">
@@ -90,7 +90,11 @@ export const BrowseCollections: Story = {
     await expect(canvas.queryByRole('button', { name: 'A Future Adventure' })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('tab', { name: 'Series' }));
     await expect(canvas.queryByRole('button', { name: 'Grid view' })).not.toBeInTheDocument();
-    await expect(canvas.getByRole('list', { name: 'Series collection' }).querySelectorAll('.rj-series-cover-stack')).toHaveLength(2);
+    const series = canvas.getByRole('list', { name: 'Series collection' });
+    await expect(series).toHaveAttribute('data-view', 'list');
+    await expect(series.querySelectorAll('.rj-series-cover-stack')).toHaveLength(2);
+    await expect(within(series).getByText('Becky Chambers')).toBeVisible();
+    await expect(within(series).getByText('Ongoing')).toBeVisible();
   },
 };
 export const SearchAndReset: Story = {

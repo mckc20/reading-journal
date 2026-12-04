@@ -11,17 +11,13 @@ import { BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBooksContext } from "@/context/BooksContext";
 import { useSeries } from "@/hooks/useSeries";
-import { buildSeriesGroups, type SeriesBookGroup } from "@/lib/libraryShelves";
-import { getDerivedSeriesStatus } from "@/lib/seriesDetails";
+import { buildVisibleSeriesGroups, type SeriesBookGroup } from "@/lib/libraryShelves";
+import { getDerivedSeriesStatus, getSeriesAuthors, getSeriesCardStatus } from "@/lib/seriesDetails";
 import { CollectionSearch } from "@/components/redesign/CollectionSearch";
 import { LibrarySeriesEntries } from "@/components/redesign/LibrarySeriesEntries";
 import { EmptyState } from "@/components/reading-journal/EmptyState";
 
 const seriesStatuses = ["Not Started", "Ongoing", "Completed", "DNF"] as const;
-
-function getSeriesAuthors(group: SeriesBookGroup): string[] {
-  return [...new Set(group.books.flatMap((book) => book.authors))];
-}
 
 function getTrackedBooks(group: SeriesBookGroup) {
   const libraryBooks = group.books.filter(book => book.status !== "Wishlist");
@@ -35,12 +31,7 @@ export default function Series() {
   const [query, setQuery] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const { sort: librarySort, sortChanged } = useLibraryPresentation();
-  const seriesGroups = useMemo(() => {
-    const allBooks = [...books, ...wishlistBooks];
-    const linkedIds = new Set(allBooks.map(book => book.series_id));
-    const visibleSeries = series.filter(item => !item.is_wishlist_only || linkedIds.has(item.id));
-    return buildSeriesGroups(allBooks, visibleSeries, { includeEmpty: true });
-  }, [books, wishlistBooks, series]);
+  const seriesGroups = useMemo(() => buildVisibleSeriesGroups([...books, ...wishlistBooks], series), [books, wishlistBooks, series]);
   const loading = booksLoading || seriesLoading;
   const error = booksError || seriesError;
   const genreFilters = useMemo(() => searchParams.getAll("genre").filter(Boolean), [searchParams]);
@@ -80,7 +71,7 @@ export default function Series() {
       return !genreFilters.length || group.books.some(book => book.genres?.some(genre => genreFilters.includes(genre)));
     });
     if (!legacySort && librarySort === "author") {
-      return visible.map(group => ({ group, title: group.name, author: getSeriesAuthors(group).sort().join(", ") }))
+      return visible.map(group => ({ group, title: group.name, author: getSeriesAuthors(group.books).join(", ") }))
         .sort((a, b) => compareLibraryItems(a, b, "author"))
         .map(entry => entry.group);
     }
@@ -94,9 +85,16 @@ export default function Series() {
 
   const needle = query.trim().toLocaleLowerCase();
   const visibleEntries = groups
-    .filter(group => `${group.name} ${getSeriesAuthors(group).join(", ")}`.toLocaleLowerCase().includes(needle))
-    .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)))
-    .map(group => ({ id: group.seriesId, title: group.name, books: group.books, favorite: group.isFavorite }));
+    .map(group => ({
+      id: group.seriesId,
+      title: group.name,
+      author: getSeriesAuthors(group.books).join(", "),
+      books: group.books,
+      favorite: group.isFavorite,
+      status: getSeriesCardStatus(group.books),
+    }))
+    .filter(entry => `${entry.title} ${entry.author}`.toLocaleLowerCase().includes(needle))
+    .sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)));
   const hasGroups = groups.length > 0;
 
   function clearFilters() {

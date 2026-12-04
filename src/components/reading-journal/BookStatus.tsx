@@ -1,8 +1,11 @@
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import type { DerivedSeriesStatus } from "@/lib/seriesDetails";
 import type { BookStatus as BookStatusType } from "@/types";
 
-const statusStyles: Record<BookStatusType, { variant: "default" | "secondary" | "outline" | "destructive"; className?: string }> = {
+type ReadingStatus = BookStatusType | DerivedSeriesStatus;
+
+const statusStyles: Record<ReadingStatus, { variant: "default" | "secondary" | "outline" | "destructive"; className?: string }> = {
   Wishlist: { variant: "outline" },
   "To Read": { variant: "outline" },
   "Up Next": { variant: "secondary", className: "border-primary/15 bg-primary/8 text-primary" },
@@ -10,10 +13,13 @@ const statusStyles: Record<BookStatusType, { variant: "default" | "secondary" | 
   Paused: { variant: "secondary" },
   Finished: { variant: "outline", className: "border-primary/20 text-primary" },
   DNF: { variant: "destructive" },
+  "Not Started": { variant: "outline" },
+  Ongoing: { variant: "default" },
+  Completed: { variant: "outline", className: "border-primary/20 text-primary" },
 };
 
 interface BookStatusProps {
-  status: BookStatusType;
+  status: ReadingStatus;
   className?: string;
 }
 

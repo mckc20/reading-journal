@@ -5,19 +5,21 @@ import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui
 import { useCustomCollections } from "@/hooks/useCustomCollections";
 import { runBulkOperation } from "@/lib/bulkManagement";
 import { compareCollectionNames, myCollectionsPath } from "@/lib/libraryCollections";
-import type { Book } from "@/types";
+import type { CollectionTarget } from "@/lib/customCollections";
 import { CollectionDialogContent } from "./CollectionDialogs";
 
-export function ManageCollectionsDialog({ book, onClose, onCloseAutoFocus }: {
-  book: Pick<Book, "id" | "title">;
+export function ManageCollectionsDialog({ target, title, onClose, onCloseAutoFocus }: {
+  target: CollectionTarget;
+  title: string;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
-  const custom = useCustomCollections(book.id);
+  const custom = useCustomCollections(target);
   const [changes, setChanges] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState(false);
   const [failures, setFailures] = useState<string[]>([]);
-  const savedIds = new Set(custom.memberships.map(item => item.collection_id));
+  const memberships = target.kind === "series" ? custom.seriesMemberships : custom.memberships;
+  const savedIds = new Set(memberships.map(item => item.collection_id));
   const collections = [...custom.collections].sort(compareCollectionNames);
   const updates = collections.filter(collection => collection.id in changes);
 
@@ -41,7 +43,7 @@ export function ManageCollectionsDialog({ book, onClose, onCloseAutoFocus }: {
         id: collection.id,
         label: changes[collection.id] ? `Couldn’t add to “${collection.name}”.` : `Couldn’t remove from “${collection.name}”.`,
       }),
-      collection => custom.setMembership(collection.id, book.id, changes[collection.id]),
+      collection => custom.setMembership(collection.id, target, changes[collection.id]),
     );
     if (!result.failures.length) {
       onClose();
@@ -55,7 +57,7 @@ export function ManageCollectionsDialog({ book, onClose, onCloseAutoFocus }: {
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
     <CollectionDialogContent className="sm:max-w-lg" closeDisabled={pending} onCloseAutoFocus={onCloseAutoFocus}>
       <DialogHeader>
-        <DialogTitle info={<>Choose the collections for “{book.title}”.</>}>Manage collections</DialogTitle>
+        <DialogTitle info={<>Choose the collections for “{title}”.</>}>Manage collections</DialogTitle>
       </DialogHeader>
       {custom.loading ? <p role="status">Loading your collections…</p>
         : custom.error ? <div className="grid justify-items-start gap-2">

@@ -4,27 +4,30 @@ import SaveCancelBar from '@/components/SaveCancelBar';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import type { Book } from '@/types';
-import type { CollectionBookChanges, CustomCollection } from '@/lib/customCollections';
+import { collectionContentsChanges, type CollectionContentsChanges, type CustomCollection } from '@/lib/customCollections';
+import type { LibrarySeriesSource } from '@/pages/library/useLibrarySeries';
 import { CollectionFields, type CollectionDetailsFields } from './CollectionDialogs';
-import { CollectionBooksField, useCollectionBookCreation, type OpenCollectionBookForm } from './CollectionBooksField';
+import { CollectionItemsField, useCollectionBookCreation, type OpenCollectionBookForm } from './CollectionBooksField';
 import { CreationDialogContent } from './CreationDialogContent';
 import type { LibraryPreviewBook } from './LibraryPreview';
 
 type BookReference = Pick<Book, 'id' | 'title'>;
 
 export function EditCollectionDialog({
-  open, collection, books, memberBooks, loading, error, onRetry, onSaveDetails, onSetMembership, onSaveBooks, onCreateBook, onClose, onCloseAutoFocus,
+  open, collection, books, memberKeys, seriesSource, loading, error, onRetry,
+  onSaveDetails, onSetMembership, onSaveContents, onCreateBook, onClose, onCloseAutoFocus,
 }: {
   open: boolean;
   collection: CustomCollection;
   books: LibraryPreviewBook[];
-  memberBooks: LibraryPreviewBook[];
+  memberKeys: string[];
+  seriesSource: LibrarySeriesSource;
   loading?: boolean;
   error?: string;
   onRetry: () => void;
   onSaveDetails: (name: string, description: string) => Promise<CustomCollection>;
   onSetMembership: (id: string, included: boolean) => Promise<void>;
-  onSaveBooks: (changes: CollectionBookChanges) => Promise<void>;
+  onSaveContents: (changes: CollectionContentsChanges) => Promise<void>;
   onCreateBook?: OpenCollectionBookForm;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
@@ -36,34 +39,31 @@ export function EditCollectionDialog({
   const [saving, setSaving] = useState(false);
   const [linking, setLinking] = useState(false);
   const [draftOrder, setDraftOrder] = useState<string[]>();
-  const [booksError, setBooksError] = useState('');
+  const [contentsError, setContentsError] = useState('');
   const [failedLinks, setFailedLinks] = useState<BookReference[]>([]);
   const [coverWarnings, setCoverWarnings] = useState<{ id: string; message: string }[]>([]);
   const pending = saving || linking;
   const details = draft ?? { name: collection.name, description: collection.description ?? '' };
   const detailsChanged = details.name.trim() !== collection.name || details.description.trim() !== (collection.description ?? '');
-  const memberIds = new Set(memberBooks.map(book => book.id));
-  const selected = new Set(memberIds);
+  const memberIds = new Set(memberKeys);
+  const selected = new Set(memberKeys);
   for (const [id, included] of changes) {
     if (included) selected.add(id);
     else selected.delete(id);
   }
   const orderedIds = [...new Set([...(draftOrder ?? []), ...selected])].filter(id => selected.has(id));
-  const booksById = new Map(books.map(book => [book.id, book]));
-  const selectedBooks = orderedIds.flatMap(id => booksById.get(id) ?? []);
-  const addedIds = orderedIds.filter(id => !memberIds.has(id));
-  const removedIds = [...memberIds].filter(id => !selected.has(id));
-  const booksChanged = orderedIds.length !== memberBooks.length || orderedIds.some((id, index) => id !== memberBooks[index]?.id);
-  const canSave = (detailsChanged || booksChanged) && !(booksChanged && (loading || error));
+  const contentsChanged = orderedIds.length !== memberKeys.length || orderedIds.some((id, index) => id !== memberKeys[index]);
+  const contentsUnavailable = loading || error || seriesSource.loading || seriesSource.error;
+  const canSave = (detailsChanged || contentsChanged) && !(contentsChanged && contentsUnavailable);
 
-  function toggleBook(id: string, included: boolean) {
+  function toggleItem(id: string, included: boolean) {
     setChanges(current => {
       const next = new Map(current);
       if (included === memberIds.has(id)) next.delete(id);
       else next.set(id, included);
       return next;
     });
-    setBooksError('');
+    setContentsError('');
   }
 
   function close() {
@@ -72,7 +72,7 @@ export function EditCollectionDialog({
     setQuery('');
     setChanges(new Map());
     setDraftOrder(undefined);
-    setBooksError('');
+    setContentsError('');
     onClose();
   }
 
@@ -80,7 +80,7 @@ export function EditCollectionDialog({
     event.preventDefault();
     if (pending || !canSave) return;
     setSaving(true);
-    setBooksError('');
+    setContentsError('');
     setDetailsError('');
     if (detailsChanged) {
       try {
@@ -93,10 +93,10 @@ export function EditCollectionDialog({
       }
     }
     try {
-      if (booksChanged) await onSaveBooks({ orderedIds, addedIds, removedIds });
+      if (contentsChanged) await onSaveContents(collectionContentsChanges(memberKeys, orderedIds));
       close();
     } catch {
-      setBooksError('Couldn’t save the collection’s books. Try again.');
+      setContentsError('Couldn’t save the collection’s selection. Try again.');
     } finally {
       setSaving(false);
     }
@@ -126,18 +126,18 @@ export function EditCollectionDialog({
 
   return <Dialog open={open && !bookCreation.creating} onOpenChange={next => { if (!next && !pending) close(); }}>
     <CreationDialogContent className="rj-edit-collection-dialog" title="Edit collection" icon={LibraryBig}
-      description="Update collection details, choose books, or drag selected books to put them in order."
+      description="Update collection details, choose books and series, or drag selected items to put them in order."
       showDescriptionInfo
       fitVisualViewport closeDisabled={pending} onOpenAutoFocus={bookCreation.onOpenAutoFocus}
       onCloseAutoFocus={bookCreation.onCloseAutoFocus}>
       <form className="rj-book-form" onSubmit={event => void save(event)} noValidate>
         <div className="rj-book-form-scroll grid min-w-0 content-start gap-5">
           <CollectionFields details={details} onChange={setDraft} readOnly={pending} />
-          <CollectionBooksField books={books} selectedBooks={selectedBooks} selected={selected}
-            query={query} onQueryChange={setQuery} onToggle={toggleBook}
+          <CollectionItemsField books={books} seriesSource={seriesSource} orderedIds={orderedIds}
+            query={query} onQueryChange={setQuery} onToggle={toggleItem}
             onReorder={ids => {
               setDraftOrder(ids);
-              setBooksError('');
+              setContentsError('');
             }}
             onCreateBook={bookCreation.createBook} createTrigger={bookCreation.createTrigger}
             loading={loading} error={error} onRetry={onRetry} disabled={pending}>
@@ -147,13 +147,13 @@ export function EditCollectionDialog({
               <p role="alert" className="break-words text-destructive">“{book.title}” was saved, but couldn’t be linked to this collection.</p>
               <Button type="button" variant="outline" disabled={pending} onClick={() => void linkCreatedBook(book)}>Retry linking</Button>
             </div>)}
-          </CollectionBooksField>
+          </CollectionItemsField>
         </div>
         <SaveCancelBar mode="creation-dialog" onCancel={close}
           saving={saving} cancelDisabled={linking} saveDisabled={pending || !canSave}
-          saveLabel={booksError ? 'Retry changes' : 'Save changes'}>
+          saveLabel={contentsError ? 'Retry changes' : 'Save changes'}>
           {detailsError && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{detailsError}</p>}
-          {booksError && <p role="alert" className="text-destructive">{booksError}</p>}
+          {contentsError && <p role="alert" className="text-destructive">{contentsError}</p>}
         </SaveCancelBar>
       </form>
     </CreationDialogContent>

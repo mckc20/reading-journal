@@ -13,14 +13,41 @@ export interface CollectionMembership {
   added_at: string;
 }
 
-export interface CollectionBookChanges {
-  orderedIds: string[];
-  addedIds: string[];
-  removedIds: string[];
+export interface CollectionSeriesMembership {
+  collection_id: string;
+  series_id: string;
+  position: number | null;
+}
+
+export type CollectionTarget = { kind: "book" | "series"; id: string };
+
+export interface CollectionContentsChanges {
+  ordered?: CollectionTarget[];
+  added: CollectionTarget[];
+  removed: CollectionTarget[];
+}
+
+export function collectionItemKey(target: CollectionTarget) {
+  return `${target.kind}/${target.id}`;
+}
+
+export function collectionContentsChanges(previous: string[], next: string[]): CollectionContentsChanges {
+  const previousKeys = new Set(previous);
+  const nextKeys = new Set(next);
+  function toTarget(key: string): CollectionTarget {
+    const [kind, id] = key.split("/");
+    return { kind: kind === "series" ? "series" : "book", id };
+  }
+  return {
+    ordered: next.map(toTarget),
+    added: next.filter(key => !previousKeys.has(key)).map(toTarget),
+    removed: previous.filter(key => !nextKeys.has(key)).map(toTarget),
+  };
 }
 
 const collectionFields = "id,name,description";
 const membershipFields = "collection_id,book_id,position,added_at";
+const seriesMembershipFields = "collection_id,series_id,position";
 
 async function readPages<T>(read: (from: number, to: number) => PromiseLike<{
   data: T[] | null;
@@ -36,17 +63,22 @@ async function readPages<T>(read: (from: number, to: number) => PromiseLike<{
   }
 }
 
-export async function fetchCustomCollections(userId: string, bookId?: string) {
-  const [collections, memberships] = await Promise.all([
+export async function fetchCustomCollections(userId: string, target?: CollectionTarget) {
+  const [collections, memberships, seriesMemberships] = await Promise.all([
     readPages<CustomCollection>((from, to) => supabase.from("collections").select(collectionFields)
       .eq("user_id", userId).order("id").range(from, to)),
-    readPages<CollectionMembership>((from, to) => {
+    target?.kind === "series" ? [] : readPages<CollectionMembership>((from, to) => {
       const query = supabase.from("collection_books").select(membershipFields);
-      if (bookId) query.eq("book_id", bookId);
+      if (target) query.eq("book_id", target.id);
       return query.order("collection_id").order("book_id").range(from, to);
     }),
+    target?.kind === "book" ? [] : readPages<CollectionSeriesMembership>((from, to) => {
+      const query = supabase.from("collection_series").select(seriesMembershipFields);
+      if (target) query.eq("series_id", target.id);
+      return query.order("collection_id").order("series_id").range(from, to);
+    }),
   ]);
-  return { collections, memberships };
+  return { collections, memberships, seriesMemberships };
 }
 
 export async function saveCustomCollection(name: string, description: string, id?: string): Promise<CustomCollection> {
@@ -84,12 +116,16 @@ export async function setCollectionMembership(collectionId: string, bookId: stri
   return existing.data;
 }
 
-export async function saveCollectionBooks(collectionId: string, changes: CollectionBookChanges) {
-  const { error } = await supabase.rpc("save_collection_books", {
+export async function saveCollectionContents(collectionId: string, changes: CollectionContentsChanges) {
+  const idsFor = (items: CollectionTarget[], kind: CollectionTarget["kind"]) =>
+    items.filter(item => item.kind === kind).map(item => item.id);
+  const { error } = await supabase.rpc("save_ordered_collection_contents", {
     target_collection: collectionId,
-    ordered_books: changes.orderedIds,
-    added_books: changes.addedIds,
-    removed_books: changes.removedIds,
+    ordered_items: changes.ordered ?? [],
+    added_books: idsFor(changes.added, "book"),
+    removed_books: idsFor(changes.removed, "book"),
+    added_series: idsFor(changes.added, "series"),
+    removed_series: idsFor(changes.removed, "series"),
   });
   if (error) throw error;
 }
