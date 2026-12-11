@@ -1,6 +1,6 @@
 import { parseLocalDateOnly } from "./bookAnalytics";
 import { formatMediumDate } from "./dateDisplay";
-import { getGoalFinishedBooks, getGoalProgress, getPlanProgress, getStartPlanProgress, inclusiveDays, type ReadingGoal, type ReadingPlan } from "./readingCommitments";
+import { getGoalFinishedBooks, getGoalProgress, getPlanProgress, getPointPlanProgress, getStartPlanProgress, inclusiveDays, type ReadingGoal, type ReadingPlan } from "./readingCommitments";
 import type { Book, Series } from "../types";
 
 const goalRangeDateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -26,21 +26,29 @@ export function getPlanCards(plans: readonly ReadingPlan[], books: readonly Book
   return plans.map(plan => {
     const selection = (plan.book_id !== null ? [plan.book_id] : plan.volume_ids).map(id => bookById.get(id));
     const seriesRecord = plan.series_id !== null ? seriesById.get(plan.series_id) : undefined;
-    const title = plan.book_id !== null ? selection[0]?.title : seriesRecord?.name;
-    const cover = plan.book_id !== null ? selection[0]?.cover_url : seriesRecord?.cover_url ?? selection.find(book => book?.cover_url)?.cover_url;
-    const finish = plan.deadline !== null ? getPlanProgress(plan, selection, today) : null;
+    const point = plan.target_unit && plan.deadline !== null ? getPointPlanProgress(plan, selection[0], plan.deadline, today) : null;
+    const book = point?.issue === "unavailable" ? undefined : selection[0];
+    const title = plan.book_id !== null ? book?.title : seriesRecord?.name;
+    const cover = plan.book_id !== null ? book?.cover_url : seriesRecord?.cover_url ?? selection.find(book => book?.cover_url)?.cover_url;
+    const finish = plan.deadline !== null && !point ? getPlanProgress(plan, selection, today) : null;
     const start = plan.target_start_date !== null ? getStartPlanProgress(plan, selection, today) : null;
     const date = plan.deadline ?? plan.target_start_date;
     const completionDate = start?.actualStart ?? (finish?.status === "on-time" || finish?.status === "late" ? finish.actualFinish : null);
     return {
-      plan, selection, title, cover, finish, start,
+      plan, selection, title, cover, finish, start, point,
       date,
       past: date < today,
-      completed: completionDate !== null,
+      completed: completionDate !== null || point?.status === "reached",
       completionDate,
-      overdue: start?.status === "overdue" || finish?.status === "overdue",
+      overdue: start?.status === "overdue" || finish?.status === "overdue" || point?.status === "overdue",
     };
   }).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function formatPointPlanPace({ remainingPages, pace }: ReturnType<typeof getPointPlanProgress>) {
+  if (remainingPages === null) return undefined;
+  const remaining = `${remainingPages} ${remainingPages === 1 ? "page" : "pages"} remaining`;
+  return pace === null ? remaining : `${remaining} · ${pace} ${pace === 1 ? "page" : "pages"}/day`;
 }
 
 function completedWithin(date: string, today: string, daysAfterCompletion: number) {
