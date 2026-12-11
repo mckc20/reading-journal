@@ -87,9 +87,7 @@ export default function DuplicateOptionsDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{selectedCount === undefined ? `Duplicate this ${kind}?` : selectedCount === 1 ? `Duplicate selected ${kind}?` : `Duplicate ${selectionLabel(kind, selectedCount)}?`}</DialogTitle>
-          <DialogDescription>
-            Choose which related content should be copied.
-          </DialogDescription>
+          <DialogDescription>Choose which related content should be copied.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

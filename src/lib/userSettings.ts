@@ -1,3 +1,4 @@
+import { parseColorTheme } from "./colorThemes";
 import { supabase } from "./supabase";
 import type {
   AppearanceSettings,
@@ -32,6 +33,7 @@ type UserSettingsRow = {
 
 export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
   theme: "system",
+  color_theme: "current",
   accent_color: "default",
   compact_mode: false,
   reduced_animations: false,
@@ -200,10 +202,18 @@ async function getCurrentUserId(): Promise<string> {
   return user.id;
 }
 
+function normalizeAppearanceSettings(settings: AppearanceSettings): AppearanceSettings {
+  return {
+    ...settings,
+    theme: settings.theme === "light" || settings.theme === "dark" ? settings.theme : "system",
+    color_theme: parseColorTheme(settings.color_theme),
+  };
+}
+
 function normalizeSettings(row: UserSettingsRow): UserSettings {
   return {
     user_id: row.user_id,
-    appearance: mergeSection(DEFAULT_APPEARANCE_SETTINGS, row.appearance),
+    appearance: normalizeAppearanceSettings(mergeSection(DEFAULT_APPEARANCE_SETTINGS, row.appearance)),
     reading: normalizeReadingSettings(mergeSection(DEFAULT_READING_SETTINGS, row.reading)),
     library: normalizeLibrarySettings(mergeSection(DEFAULT_LIBRARY_SETTINGS, row.library)),
     collections: mergeSection(DEFAULT_COLLECTION_SETTINGS, row.collections),
@@ -237,7 +247,7 @@ export function mergeUserSettings(
 ): UserSettings {
   return {
     ...settings,
-    appearance: mergeSection(DEFAULT_APPEARANCE_SETTINGS, settings.appearance, update.appearance),
+    appearance: normalizeAppearanceSettings(mergeSection(DEFAULT_APPEARANCE_SETTINGS, settings.appearance, update.appearance)),
     reading: normalizeReadingSettings(mergeSection(DEFAULT_READING_SETTINGS, settings.reading, update.reading)),
     library: normalizeLibrarySettings(
       mergeSection(DEFAULT_LIBRARY_SETTINGS, settings.library, update.library),

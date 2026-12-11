@@ -1,0 +1,66 @@
+.rj-library-collections {
+  --tab-background: var(--rj-rose-light);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 22px;
+  font-family: var(--font-body);
+}
+
+.rj-library-collections [role="tab"] {
+  display: grid;
+  place-items: center;
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rj-library-collections [role="tab"] > span { grid-area: 1 / 1; }
+.rj-library-tab-label-width { visibility: hidden; font-weight: 600; }
+.rj-library-collections [role="tab"][data-highlighted] { font-weight: 600; }
+.rj-library-collections [role="tab"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+@media (max-width: 479px) {
+  .rj-journal-tab-layout .rj-library-collections { gap: 4px; }
+  .rj-journal-tab-layout .rj-library-collections [role="tab"] { padding-inline: 8px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rj-library-collections > .rj-tab-indicator {
+    transition: transform 280ms cubic-bezier(.22, .61, .36, 1), width 280ms cubic-bezier(.22, .61, .36, 1);
+  }
+}
+
+@media (hover: hover) {
+  .rj-library-collections [role="tab"]:not([data-highlighted]):hover { background: var(--surface-hover); }
+}
+.rj-library-tab-layout > .rj-library-heading {
+  padding-block: calc(26px + env(safe-area-inset-top)) 22px;
+}
+
+.rj-library-tab-layout > .rj-library-heading h1 {
+  font: italic 34px/1.15 var(--font-display);
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+}
+
+.rj-home-shell:has(main .rj-library-tab-layout) > .rj-app-header {
+  position: static;
+  display: block;
+  min-height: 0;
+  border: 0;
+}
+.rj-home-shell:has(.rj-library-tab-layout) > .rj-app-header > :is(.rj-brand, .rj-header-actions) { display: none; }
+.rj-home-shell:has(.rj-library-tab-layout) > main { padding-top: 0; }
+
+@media (min-width: 768px) {
+  .rj-home-shell:has(.rj-library-tab-layout) .rj-navigation {
+    position: fixed;
+    inset: auto 0 calc(12px + env(safe-area-inset-bottom));
+    margin: auto;
+  }
+}

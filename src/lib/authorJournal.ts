@@ -161,7 +161,7 @@ export async function fetchAuthorJournalEntryRecords(authorId: string): Promise<
 }
 
 export async function fetchAllAuthorJournalEntryRecords(
-  options: { includeReplies?: boolean } = {},
+  options: { includeReplies?: boolean; includeMedia?: boolean } = {},
 ): Promise<AuthorJournalEntryRecord[]> {
   const { supabase } = await import("./supabase");
   let query = supabase
@@ -173,7 +173,8 @@ export async function fetchAllAuthorJournalEntryRecords(
   const { data, error } = await query;
 
   if (error) throw authorJournalEntryErrorToError(error);
-  return sortAuthorJournalEntryRecords(await withJournalMedia("author_note", (data ?? []) as AuthorJournalEntryRecord[]));
+  const records = (data ?? []) as AuthorJournalEntryRecord[];
+  return sortAuthorJournalEntryRecords(options.includeMedia === false ? records : await withJournalMedia("author_note", records));
 }
 
 export async function createAuthorJournalEntryRecord(input: CreateAuthorJournalEntryRecordInput): Promise<AuthorJournalEntryRecord> {

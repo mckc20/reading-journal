@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 interface OverflowMenuProps {
   label: string;
-  children: (close: () => void) => ReactNode;
+  children: (close: () => void, trigger: HTMLButtonElement | undefined) => ReactNode;
   className?: string;
   portal?: boolean;
 }
@@ -44,12 +44,12 @@ export default function OverflowMenu({ label, children, className, portal = true
       ref={menuRef}
       role="menu"
       className={cn(
-        "z-50 w-48 rounded-lg border bg-popover p-1 shadow-md",
+        "rj-menu-motion z-50 w-48 rounded-lg border bg-popover p-1 shadow-md",
         portal ? "fixed" : "absolute right-0 top-full mt-2",
       )}
       style={portal ? position ?? undefined : undefined}
     >
-      {children(() => setOpen(false))}
+      {children(() => setOpen(false), buttonRef.current ?? undefined)}
     </div>
   ) : null;
 

@@ -6,6 +6,8 @@ import {
   type CalendarSpan,
 } from "@/lib/bookAnalytics";
 import type { Book, BookJournalEntryRecord, ReadingLog, Series } from "@/types";
+import { readingPageDeltas } from "./readingPageDeltas";
+import { getBookRankings, type BookRankings } from "@/lib/bookRankings";
 
 export type SeriesProgress = {
   isAvailable: boolean;
@@ -71,11 +73,6 @@ export type SeriesPaceChartRow = {
   pagesPerHour: number;
 };
 
-export type SeriesRankedBook = {
-  book: Book;
-  value: number;
-};
-
 export type SeriesFavoriteQuote = {
   book: Book;
   note: BookJournalEntryRecord;
@@ -97,11 +94,7 @@ export type SeriesStats = {
   shortestBook: SeriesBookWinners | null;
   durationChart: SeriesDurationChartRow[];
   paceChart: SeriesPaceChartRow[];
-  rankings: {
-    rating: SeriesRankedBook[];
-    length: SeriesRankedBook[];
-    annotations: SeriesRankedBook[];
-  };
+  rankings: BookRankings;
   favoriteQuotes: SeriesFavoriteQuote[];
 };
 
@@ -210,6 +203,11 @@ export function getDerivedSeriesStatus(books: Book[]): DerivedSeriesStatus {
   return "Not Started";
 }
 
+export function getSeriesCardStatus(books: Book[]): DerivedSeriesStatus | "Wishlist" {
+  const libraryBooks = books.filter(book => book.status !== "Wishlist");
+  return books.length && !libraryBooks.length ? "Wishlist" : getDerivedSeriesStatus(libraryBooks);
+}
+
 export function getSeriesPublicationRange(books: Book[]): string | null {
   const years = books
     .flatMap((book) => {
@@ -295,14 +293,17 @@ export function estimateSeriesCompletionDate(
     1,
     Math.round((lastDate.getTime() - firstDate.getTime()) / (24 * 60 * 60 * 1000)),
   );
-  const pageDelta = last.current_page - first.current_page;
+  const hasSavedBaselines = sortedLogs.some(log => log.starting_page != null);
+  const pageDelta = hasSavedBaselines
+    ? readingPageDeltas(sortedLogs).reduce((total, { log, pages }, index) => index > 0 || log.starting_page != null ? total + pages : total, 0)
+    : last.current_page - first.current_page;
   if (pageDelta <= 0) return null;
 
   const pagesPerDay = pageDelta / elapsedDays;
   const remainingPages = sortSeriesBooks(books).reduce((total, book) => {
     const totalPages = book.total_pages ?? 0;
     if (book.status === "Finished" || totalPages <= 0) return total;
-    const currentPage = book.id === activeBook.id ? last.current_page : book.current_page ?? 0;
+    const currentPage = book.id === activeBook.id && !hasSavedBaselines ? last.current_page : book.current_page ?? 0;
     return total + Math.max(0, totalPages - currentPage);
   }, 0);
   if (remainingPages <= 0) return null;
@@ -521,36 +522,7 @@ export function getSeriesStats(
       ? [{ book, value: pagesRead / (readingMinutes / 60) }]
       : [];
   });
-  const lengths = sortedBooks.flatMap((book) =>
-    typeof book.total_pages === "number" && book.total_pages > 0
-      ? [{ book, value: book.total_pages }]
-      : [],
-  );
-  const journalEntriesByBook = new Map(
-    sortedBooks.map((book) => [
-      book.id,
-      {
-        annotated: seriesJournal.filter(
-          (note) => note.book_id === book.id && (note.label === "note" || note.label === "quote"),
-        ).length,
-      },
-    ]),
-  );
-  const annotations = sortedBooks.map((book) => ({
-    book,
-    value: journalEntriesByBook.get(book.id)?.annotated ?? 0,
-  }));
-  const ratingRanking = sortedBooks
-    .flatMap((book) =>
-      book.is_favorite || typeof book.rating === "number"
-        ? [{ book, value: book.is_favorite ? 6 : book.rating ?? 0 }]
-        : [],
-    )
-    .sort((a, b) => b.value - a.value || compareBookTitles(a.book, b.book));
-  const lengthRanking = [...lengths].sort((a, b) => b.value - a.value);
-  const annotationRanking = annotations
-    .filter((candidate) => candidate.value > 0)
-    .sort((a, b) => b.value - a.value);
+  const rankings = getBookRankings(sortedBooks, seriesJournal);
   const favoriteQuotes = seriesJournal
     .filter(
       (note) =>
@@ -584,15 +556,11 @@ export function getSeriesStats(
         : null,
     fastestRead: getWinnerBooks(completedSpeeds, (values) => Math.max(...values)),
     slowestRead: getWinnerBooks(completedSpeeds, (values) => Math.min(...values)),
-    longestBook: getWinnerBooks(lengths, (values) => Math.max(...values)),
-    shortestBook: getWinnerBooks(lengths, (values) => Math.min(...values)),
+    longestBook: getWinnerBooks(rankings.length, (values) => Math.max(...values)),
+    shortestBook: getWinnerBooks(rankings.length, (values) => Math.min(...values)),
     durationChart: chartDurations.map(({ book, value }) => ({ book, days: value })),
     paceChart: chartSpeeds.map(({ book, value }) => ({ book, pagesPerHour: value })),
-    rankings: {
-      rating: ratingRanking,
-      length: lengthRanking,
-      annotations: annotationRanking,
-    },
+    rankings,
     favoriteQuotes,
   };
 }

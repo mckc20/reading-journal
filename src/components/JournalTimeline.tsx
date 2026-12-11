@@ -10,7 +10,7 @@ import {
   Flag,
   Info,
   MessageSquareText,
-  MoreVertical,
+  MoreHorizontal,
   Pencil,
   Quote,
   Reply,
@@ -24,15 +24,16 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { JournalEntryForm } from "@/components/AddJournalEntryDialog";
-import { AppHeading } from "@/components/design";
+import AddJournalEntryDialog, { JournalEntryForm } from "@/components/AddJournalEntryDialog";
 import FormattedNoteContent from "@/components/FormattedNoteContent";
 import JournalEntryMediaContent from "@/components/JournalEntryMediaContent";
-import JournalEntryCard from "@/components/JournalEntryCard";
+import JournalEntryCard, { JournalEntryDate, JournalEntryExcerpt, JournalEntryReadButton } from "@/components/JournalEntryCard";
+import { JournalEntryTagLink } from "@/components/JournalEntryTagLink";
+import JournalReviewHeading from "@/components/JournalReviewHeading";
+import { MetadataLink } from "@/components/LinkedMetadata";
 import QuoteBlock from "@/components/QuoteBlock";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -44,6 +45,7 @@ import {
   deleteBookJournalEntryRecord,
   getBookJournalReplies,
   updateBookJournalEntryRecord,
+  type BookJournalEntryRecordFieldsInput,
 } from "@/lib/bookJournal";
 import {
   GENERATED_EVENT_NOTE_TAG_PREFIX,
@@ -62,44 +64,64 @@ import {
   buildJournalBacklinks,
   fetchAllJournalEntriesForLinking,
   getJournalEntryPublicId,
+  journalEntryLinkTarget,
   type JournalBacklink,
 } from "@/lib/journalEntryLookup";
 import {
   authorJournalEntryToJournalEntry,
   bookJournalEntryToJournalEntry,
+  formatJournalDate,
   getJournalEntryTags,
+  getJournalEntryTypeLabel,
+  getManualJournalEntryRecord as getManualNote,
   isThoughtJournalEntry,
   seriesJournalEntryToJournalEntry,
   sortJournalEntries,
+  standaloneJournalEntryToJournalEntry,
   type AuthorJournalEntryRecordJournalEntry,
   type BookJournalEntryRecordJournalEntry,
   type GeneratedBookJournalEntry,
   type JournalTimelineEntry,
+  type ManualJournalTimelineEntry,
   type SeriesJournalEntryRecordJournalEntry,
 } from "@/lib/journal";
-import { journalHrefForPublicId, type JournalLinkTarget } from "@/lib/journalLinks";
+import { journalRouteForPublicId, type JournalLinkTarget } from "@/lib/journalLinks";
 import {
   deleteSeriesJournalEntryRecord,
   getSeriesJournalReplies,
   updateSeriesJournalEntryRecord,
 } from "@/lib/seriesJournal";
+import { deleteStandaloneJournalEntry, getStandaloneJournalReplies, saveStandaloneJournalEntry } from "@/lib/standaloneJournal";
 import { cn } from "@/lib/utils";
-import type { AuthorJournalEntryRecord, BookJournalEntryRecord, SeriesJournalEntryRecord } from "@/types";
+import type { JournalScopeType, ManualJournalEntryRecord } from "@/types";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+
+interface JournalEntryEntityPreview {
+  title: string;
+  href: string;
+  thumbnail: ReactNode;
+}
 
 interface JournalTimelineProps {
   entries: JournalTimelineEntry[];
   generatedReferenceEntries?: GeneratedBookJournalEntry[];
-  emptyMessage?: string;
+  emptyMessage?: ReactNode;
   className?: string;
   layout?: "timeline" | "cards" | "list";
+  listView?: {
+    matchesEntry?: (entry: ManualJournalTimelineEntry) => boolean;
+    matchesReply?: (entry: ManualJournalTimelineEntry) => boolean;
+    compareEntries?: (left: ManualJournalTimelineEntry, right: ManualJournalTimelineEntry) => number;
+    tagFilterActive?: boolean;
+    getEntityPreview?: (entry: ManualJournalTimelineEntry) => JournalEntryEntityPreview | undefined;
+  };
+  renderListControls?: (tags: string[] | null) => ReactNode;
   sortMode?: "entry-date" | "date-added" | "book-progress";
   selectedEntryId?: string | null;
-  previewMode?: {
-    getEntryHref: (entry: JournalTimelineEntry) => string;
-  };
+  initialEntryLimit?: number;
+  previewMode?: boolean;
   inlineComposer?: {
     open: boolean;
     entity: { type: "Book"; id: string } | { type: "Series"; id: string } | { type: "Author"; id: string };
@@ -113,7 +135,8 @@ interface JournalTimelineProps {
   onEntryDeleted?: (entry: JournalTimelineEntry) => void;
 }
 
-type ManualJournalTimelineEntry = BookJournalEntryRecordJournalEntry | SeriesJournalEntryRecordJournalEntry | AuthorJournalEntryRecordJournalEntry;
+type JournalReplyHandler = (entry: JournalTimelineEntry, trigger: HTMLButtonElement | null) => void;
+type JournalEditHandler = (entry: ManualJournalTimelineEntry, trigger: HTMLButtonElement | null) => void;
 type GeneratedSession = NonNullable<NonNullable<GeneratedBookJournalEntry["metadata"]>["sessions"]>[number];
 type GeneratedNoteTarget = {
   entry: GeneratedBookJournalEntry;
@@ -123,16 +146,6 @@ type PendingDeleteTarget =
   | { type: "entry"; entry: ManualJournalTimelineEntry }
   | { type: "note"; entry: ManualJournalTimelineEntry };
 type PendingRelationshipAction = { type: "unattach"; entry: ManualJournalTimelineEntry };
-
-function formatJournalDate(value: string): string {
-  const dateValue = value.includes("T") ? value : `${value}T00:00:00`;
-
-  return new Date(dateValue).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
 
 function formatJournalTime(value: string): string {
   const dateValue = value.includes("T") ? value : `${value}T00:00:00`;
@@ -169,16 +182,8 @@ function isGeneratedBookEntry(entry: JournalTimelineEntry): entry is GeneratedBo
   return entry.source === "generated_book_event";
 }
 
-function getManualNote(
-  entry: BookJournalEntryRecordJournalEntry | SeriesJournalEntryRecordJournalEntry | AuthorJournalEntryRecordJournalEntry,
-): BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord {
-  if (isBookJournalEntryRecordEntry(entry)) return entry.bookJournalEntry;
-  if (isSeriesJournalEntryRecordEntry(entry)) return entry.seriesJournalEntry;
-  return entry.authorJournalEntry;
-}
-
 function getManualNoteMedia(
-  entry: BookJournalEntryRecordJournalEntry | SeriesJournalEntryRecordJournalEntry | AuthorJournalEntryRecordJournalEntry,
+  entry: ManualJournalTimelineEntry,
 ) {
   return getManualNote(entry).media ?? [];
 }
@@ -186,7 +191,7 @@ function getManualNoteMedia(
 function isManualEntry(
   entry: JournalTimelineEntry,
 ): entry is ManualJournalTimelineEntry {
-  return isBookJournalEntryRecordEntry(entry) || isSeriesJournalEntryRecordEntry(entry) || isAuthorJournalEntryRecordEntry(entry);
+  return !isGeneratedBookEntry(entry);
 }
 
 function isReplyEntry(entry: JournalTimelineEntry): boolean {
@@ -242,31 +247,20 @@ function getGeneratedEntryNoteTags(entry: GeneratedBookJournalEntry): string[] {
   return [getGeneratedEventNoteTag(entry)];
 }
 
-function formatManualPage(note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord): string | null {
+function formatManualPage(note: ManualJournalEntryRecord): string | null {
   return note.page_start ? `p. ${note.page_start}` : null;
 }
 
-function TimelineTags({ tags }: { tags: string[] }) {
-  const visibleTags = visibleJournalTags(tags);
+function TimelineTags({ entry }: { entry: ManualJournalTimelineEntry }) {
+  const visibleTags = visibleJournalTags(getJournalEntryTags(entry));
   if (visibleTags.length === 0) return null;
   return (
     <div className="mt-3 flex flex-wrap gap-1">
       {visibleTags.map((tag) => (
-        <Badge key={tag} variant="outline" className="text-[0.7rem]">
-          {tag}
-        </Badge>
+        <JournalEntryTagLink key={tag} tag={tag} entityType={entry.entityType} badge />
       ))}
     </div>
   );
-}
-
-function hasReviewTag(entry: JournalTimelineEntry): boolean {
-  if (isBookJournalEntryRecordEntry(entry) && entry.bookJournalEntry.label === "review") return true;
-  return normalizeJournalTags(getJournalEntryTags(entry)).some((tag) => tag.toLocaleLowerCase() === "review");
-}
-
-function reviewBookTitle(entry: JournalTimelineEntry): string | null {
-  return isBookJournalEntryRecordEntry(entry) ? entry.relatedBookTitle ?? null : null;
 }
 
 function isRelatedBookEntry(entry: JournalTimelineEntry): boolean {
@@ -275,19 +269,6 @@ function isRelatedBookEntry(entry: JournalTimelineEntry): boolean {
 
 function isEntityOwnedEntry(entry: JournalTimelineEntry): boolean {
   return isSeriesJournalEntryRecordEntry(entry) || isAuthorJournalEntryRecordEntry(entry);
-}
-
-function displayEntryTitle(entry: JournalTimelineEntry): ReactNode | null {
-  const title = reviewBookTitle(entry);
-  if (hasReviewTag(entry) && title) {
-    return (
-      <>
-        Review of <span className="font-serif italic">{title}</span>
-      </>
-    );
-  }
-
-  return null;
 }
 
 function isSavedEntry(entry: JournalTimelineEntry): boolean {
@@ -301,13 +282,6 @@ function InfoField({ label, value }: { label: string; value: ReactNode }) {
       <p className="mt-0.5 text-sm">{value}</p>
     </div>
   );
-}
-
-function entryTypeLabel(entry: JournalTimelineEntry): string {
-  if (isGeneratedBookEntry(entry)) return "Automatic";
-  if (entry.type === "passage") return "Quote";
-  if (isThoughtJournalEntry(entry)) return "Thought";
-  return entry.type;
 }
 
 function entryContentText(entry: JournalTimelineEntry): string {
@@ -326,7 +300,7 @@ function buildEntryShareText(entry: JournalTimelineEntry): string {
     getEntryAttribution(entry) ? `Attribution: ${getEntryAttribution(entry)}` : null,
     entryPage(entry) ? `Page: ${entryPage(entry)}` : null,
     `Date: ${formatJournalDate(entryDate(entry))}`,
-    `Type: ${entryTypeLabel(entry)}`,
+    `Type: ${getJournalEntryTypeLabel(entry)}`,
     isBookJournalEntryRecordEntry(entry) && entry.relatedBookTitle ? `Related book: ${entry.relatedBookTitle}` : null,
     isGeneratedBookEntry(entry) && formatAutomaticEventDetails(entry) ? `Event details: ${formatAutomaticEventDetails(entry)}` : null,
     isGeneratedBookEntry(entry) && formatGeneratedSessionTime(entry) ? `Event time: ${formatGeneratedSessionTime(entry)}` : null,
@@ -355,11 +329,11 @@ function JournalEntryActionsMenu({
   isHidden: boolean;
   attachedCount?: number;
   onToggleSaved?: (entry: JournalTimelineEntry) => void;
-  onReply?: (entry: JournalTimelineEntry) => void;
+  onReply?: JournalReplyHandler;
   onAttach?: (entry: ManualJournalTimelineEntry) => void;
   onUnattach?: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden?: (entry: JournalTimelineEntry) => void;
-  onEdit?: (entry: ManualJournalTimelineEntry) => void;
+  onEdit?: JournalEditHandler;
   onDelete?: (entry: ManualJournalTimelineEntry) => void;
   allowAttach?: boolean;
   className?: string;
@@ -512,7 +486,7 @@ function JournalEntryActionsMenu({
       <button
         type="button"
         className={cn(
-          "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50",
+          "rj-menu-row w-full text-left disabled:cursor-not-allowed disabled:opacity-50",
           destructive && "text-destructive hover:text-destructive",
         )}
         disabled={disabled}
@@ -548,14 +522,15 @@ function JournalEntryActionsMenu({
           });
         }}
       >
-        <MoreVertical className="h-4 w-4" />
+        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
       </Button>
 
       {open && createPortal(
         <div
           ref={menuRef}
-          className="fixed z-[2147483647] w-64 rounded-2xl border border-border/80 bg-popover p-2 text-popover-foreground shadow-xl"
+          className="rj-add-menu fixed w-64"
           data-placement={menuPlacement}
+          data-side={menuPlacement}
           style={{
             left: menuPosition?.left ?? 0,
             top: menuPosition?.top ?? 0,
@@ -587,12 +562,12 @@ function JournalEntryActionsMenu({
                     <p className="text-[0.65rem] font-medium uppercase text-muted-foreground">Tags</p>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {entryTags.map((tag) => (
-                        <Badge key={tag} variant="outline" className="text-[0.68rem]">{tag}</Badge>
+                        <JournalEntryTagLink key={tag} tag={tag} entityType={entry.entityType} badge onClick={() => setOpen(false)} />
                       ))}
                     </div>
                   </div>
                 )}
-                <InfoField label="Type" value={entryTypeLabel(entry)} />
+                <InfoField label="Type" value={getJournalEntryTypeLabel(entry)} />
                 {((isManualEntry(entry) && !isReplyEntry(entry)) || isGeneratedBookEntry(entry)) && (
                   <InfoField label="Attached notes" value={String(attachedCount)} />
                 )}
@@ -605,7 +580,7 @@ function JournalEntryActionsMenu({
                   icon={StickyNotePlus}
                   label="Add note"
                   disabled={!canReply || busy}
-                  onClick={() => onReply && runAction(() => onReply(entry))}
+                  onClick={() => onReply && runAction(() => onReply(entry, buttonRef.current))}
                 />
                 <ActionTile
                   icon={Bookmark}
@@ -623,7 +598,7 @@ function JournalEntryActionsMenu({
               <div className="pt-2">
                 <ActionRow icon={Info} label="Info" onClick={() => setView("info")} />
                 {canEdit && isManualEntry(entry) && onEdit && (
-                  <ActionRow icon={Pencil} label="Edit" onClick={() => runAction(() => onEdit(entry))} />
+                  <ActionRow icon={Pencil} label="Edit" onClick={() => runAction(() => onEdit(entry, buttonRef.current))} />
                 )}
                 {canAttach && isManualEntry(entry) && onAttach && (
                   <ActionRow icon={StickyNotes} label="Attach" onClick={() => runAction(() => onAttach(entry))} />
@@ -680,11 +655,11 @@ function TimelineTopActions({
   isHidden: boolean;
   attachedCount?: number;
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply?: (entry: JournalTimelineEntry) => void;
+  onReply?: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
   allowAttach?: boolean;
 }) {
@@ -733,15 +708,15 @@ function JournalNoteEntry({
   allowAttach = true,
   attachedCount = 0,
 }: {
-  entry: BookJournalEntryRecordJournalEntry | SeriesJournalEntryRecordJournalEntry | AuthorJournalEntryRecordJournalEntry;
+  entry: ManualJournalTimelineEntry;
   busy: boolean;
   isHidden: boolean;
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply: (entry: JournalTimelineEntry) => void;
+  onReply: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
   allowReply: boolean;
   allowAttach?: boolean;
@@ -776,9 +751,6 @@ function JournalNoteEntry({
           onDelete={onDelete}
           allowAttach={allowAttach}
         />
-        {displayEntryTitle(entry) && (
-          <p className="mb-2 text-sm font-medium leading-snug">{displayEntryTitle(entry)}</p>
-        )}
         <JournalEntryMediaContent
           markdown={note.content}
           media={getManualNoteMedia(entry)}
@@ -786,7 +758,7 @@ function JournalNoteEntry({
           imageClassName="h-32 max-h-32"
           thumbnail
         />
-        <TimelineTags tags={normalizeJournalTags(note.tags)} />
+        <TimelineTags entry={entry} />
       </div>
     </article>
   );
@@ -807,15 +779,15 @@ function JournalPassageEntry({
   allowAttach = true,
   attachedCount = 0,
 }: {
-  entry: BookJournalEntryRecordJournalEntry | SeriesJournalEntryRecordJournalEntry | AuthorJournalEntryRecordJournalEntry;
+  entry: ManualJournalTimelineEntry;
   busy: boolean;
   isHidden: boolean;
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply: (entry: JournalTimelineEntry) => void;
+  onReply: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
   allowReply: boolean;
   allowAttach?: boolean;
@@ -866,7 +838,7 @@ function JournalPassageEntry({
             thumbnail
           />
         </QuoteBlock>
-        <TimelineTags tags={normalizeJournalTags(note.tags)} />
+        <TimelineTags entry={entry} />
       </div>
     </article>
   );
@@ -887,21 +859,21 @@ function JournalReviewEntry({
   allowAttach = true,
   attachedCount = 0,
 }: {
-  entry: BookJournalEntryRecordJournalEntry;
+  entry: ManualJournalTimelineEntry;
   busy: boolean;
   isHidden: boolean;
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply: (entry: JournalTimelineEntry) => void;
+  onReply: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
   allowReply: boolean;
   allowAttach?: boolean;
   attachedCount?: number;
 }) {
-  const note = entry.bookJournalEntry;
+  const note = getManualNote(entry);
 
   return (
     <article className="relative pl-8">
@@ -926,9 +898,7 @@ function JournalReviewEntry({
           onDelete={onDelete}
           allowAttach={allowAttach}
         />
-        {displayEntryTitle(entry) && (
-          <p className="mb-2 text-sm font-medium leading-snug">{displayEntryTitle(entry)}</p>
-        )}
+        <JournalReviewHeading entry={entry} className="mb-2" />
         <JournalEntryMediaContent
           markdown={note.content}
           media={getManualNoteMedia(entry)}
@@ -936,7 +906,7 @@ function JournalReviewEntry({
           imageClassName="h-32 max-h-32"
           thumbnail
         />
-        <TimelineTags tags={normalizeJournalTags(note.tags)} />
+        <TimelineTags entry={entry} />
       </div>
     </article>
   );
@@ -1105,7 +1075,7 @@ function GeneratedBookEventEntry({
   busy: boolean;
   isHidden: boolean;
   attachedCount?: number;
-  onReply: (entry: JournalTimelineEntry) => void;
+  onReply: JournalReplyHandler;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
   allowReply?: boolean;
 }) {
@@ -1160,23 +1130,20 @@ function JournalTimelineItem({
   busy: boolean;
   isHidden: boolean;
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply: (entry: JournalTimelineEntry) => void;
+  onReply: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
   attachedCount?: number;
   allowReply?: boolean;
   allowAttach?: boolean;
 }) {
   if (isGeneratedBookEntry(entry)) return <GeneratedBookEventEntry entry={entry} busy={busy} isHidden={isHidden} attachedCount={attachedCount} onReply={onReply} onToggleHidden={onToggleHidden} allowReply={allowReply} />;
-  if (entry.type === "passage" && (isBookJournalEntryRecordEntry(entry) || isSeriesJournalEntryRecordEntry(entry) || isAuthorJournalEntryRecordEntry(entry))) {
+  if (entry.type === "passage") {
     return <JournalPassageEntry entry={entry} busy={busy} isHidden={isHidden} onToggleSaved={onToggleSaved} onReply={onReply} onAttach={onAttach} onUnattach={onUnattach} onToggleHidden={onToggleHidden} onEdit={onEdit} onDelete={onDelete} allowReply={allowReply} allowAttach={allowAttach} attachedCount={attachedCount} />;
   }
-  if (isSeriesJournalEntryRecordEntry(entry)) return <JournalNoteEntry entry={entry} busy={busy} isHidden={isHidden} onToggleSaved={onToggleSaved} onReply={onReply} onAttach={onAttach} onUnattach={onUnattach} onToggleHidden={onToggleHidden} onEdit={onEdit} onDelete={onDelete} allowReply={allowReply} allowAttach={allowAttach} attachedCount={attachedCount} />;
-  if (isAuthorJournalEntryRecordEntry(entry)) return <JournalNoteEntry entry={entry} busy={busy} isHidden={isHidden} onToggleSaved={onToggleSaved} onReply={onReply} onAttach={onAttach} onUnattach={onUnattach} onToggleHidden={onToggleHidden} onEdit={onEdit} onDelete={onDelete} allowReply={allowReply} allowAttach={allowAttach} attachedCount={attachedCount} />;
-  if (!isBookJournalEntryRecordEntry(entry)) return null;
   if (entry.type === "review") return <JournalReviewEntry entry={entry} busy={busy} isHidden={isHidden} onToggleSaved={onToggleSaved} onReply={onReply} onAttach={onAttach} onUnattach={onUnattach} onToggleHidden={onToggleHidden} onEdit={onEdit} onDelete={onDelete} allowReply={allowReply} allowAttach={allowAttach} attachedCount={attachedCount} />;
   if (isThoughtJournalEntry(entry)) return <JournalNoteEntry entry={entry} busy={busy} isHidden={isHidden} onToggleSaved={onToggleSaved} onReply={onReply} onAttach={onAttach} onUnattach={onUnattach} onToggleHidden={onToggleHidden} onEdit={onEdit} onDelete={onDelete} allowReply={allowReply} allowAttach={allowAttach} attachedCount={attachedCount} />;
   return null;
@@ -1207,11 +1174,11 @@ function TimelineRow({
   isHidden: boolean;
   attachedCount?: number;
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply: (entry: JournalTimelineEntry) => void;
+  onReply: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
   parentContextLabel?: string | null;
   allowAttach?: boolean;
@@ -1277,7 +1244,7 @@ function TimelineReplyRow({
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
 }) {
   return (
@@ -1317,6 +1284,8 @@ function ListJournalEntry({
   onToggleHidden,
   onEdit,
   onDelete,
+  onRead,
+  entityPreview,
   parentContextLabel,
   allowAttach = true,
   indented = false,
@@ -1327,41 +1296,69 @@ function ListJournalEntry({
   attachedCount?: number;
   backlinks?: JournalBacklink[];
   onToggleSaved: (entry: JournalTimelineEntry) => void;
-  onReply?: (entry: JournalTimelineEntry) => void;
+  onReply?: JournalReplyHandler;
   onAttach: (entry: ManualJournalTimelineEntry) => void;
   onUnattach: (entry: ManualJournalTimelineEntry) => void;
   onToggleHidden: (entry: JournalTimelineEntry) => void;
-  onEdit: (entry: ManualJournalTimelineEntry) => void;
+  onEdit: JournalEditHandler;
   onDelete: (entry: ManualJournalTimelineEntry) => void;
+  onRead: (trigger: HTMLButtonElement) => void;
+  entityPreview?: JournalEntryEntityPreview;
   parentContextLabel?: string | null;
   allowAttach?: boolean;
   indented?: boolean;
 }) {
+  const actions = (
+    <JournalEntryActionsMenu
+      entry={entry}
+      busy={busy}
+      isHidden={isHidden}
+      attachedCount={attachedCount}
+      onToggleSaved={onToggleSaved}
+      onReply={onReply}
+      onAttach={onAttach}
+      onUnattach={onUnattach}
+      onToggleHidden={onToggleHidden}
+      onEdit={onEdit}
+      onDelete={onDelete}
+      allowAttach={allowAttach}
+      className="z-[2] shrink-0"
+    />
+  );
+
   return (
     <article
       className={cn(
-        "group/notebook relative border-b border-border/60 py-6 last:border-b-0",
-        indented && "ml-6 border-l border-border/60 pl-5",
+        "group/notebook relative min-w-0 rounded-xl bg-card p-4",
+        indented && "ml-6",
       )}
     >
-      <div className="absolute right-0 top-5 z-10 flex items-center gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/notebook:opacity-100 sm:group-focus-within/notebook:opacity-100">
-        <TimelineTopActions
-          entry={entry}
-          busy={busy}
-          isHidden={isHidden}
-          attachedCount={attachedCount}
-          onToggleSaved={onToggleSaved}
-          onReply={onReply}
-          onAttach={onAttach}
-          onUnattach={onUnattach}
-          onToggleHidden={onToggleHidden}
-          onEdit={onEdit}
-          onDelete={onDelete}
-          allowAttach={allowAttach}
-        />
-      </div>
-      <div className="pr-16">
-        <NotebookEntryContent entry={entry} />
+      <JournalEntryReadButton date={entryDate(entry)} onRead={onRead} />
+      {!entityPreview && (
+        <div className="absolute right-3 top-3 z-10 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/notebook:opacity-100 sm:group-focus-within/notebook:opacity-100">
+          {actions}
+        </div>
+      )}
+      <div className={cn(
+        "min-w-0 break-words",
+        entityPreview ? "min-h-[4.5rem] pl-[calc(var(--journal-thumbnail-width)+0.75rem)] sm:min-h-[5.25rem]" : "pr-16",
+        entityPreview && (entry.entityType === "Series"
+          ? "[--journal-thumbnail-width:4rem] sm:[--journal-thumbnail-width:4.5rem]"
+          : "[--journal-thumbnail-width:3rem] sm:[--journal-thumbnail-width:3.5rem]"),
+      )}>
+        {entityPreview && (
+          <div className="relative flex min-w-0 items-center justify-between gap-1">
+            <MetadataLink to={entityPreview.href} className="z-[2] min-w-0 break-words text-sm font-semibold">
+              <div aria-hidden="true" className="absolute top-0 right-full mr-3 w-(--journal-thumbnail-width)">
+                {entityPreview.thumbnail}
+              </div>
+              {entityPreview.title}
+            </MetadataLink>
+            {actions}
+          </div>
+        )}
+        <JournalEntryDate date={entryDate(entry)} />
+        <NotebookEntryContent entry={entry} compact />
         <NotebookEntryMeta entry={entry} parentContextLabel={parentContextLabel} />
         <JournalEntryBacklinks backlinks={backlinks} />
       </div>
@@ -1380,10 +1377,10 @@ function JournalEntryBacklinks({ backlinks }: { backlinks: JournalBacklink[] }) 
           <Link
             key={backlink.publicId}
             to={backlink.href}
-            className="block rounded-md py-1 text-sm transition-colors hover:text-primary"
+            className="journal-backlink relative z-[2] block rounded-md py-1 text-sm"
           >
             <span className="flex min-w-0 items-center gap-1.5 font-medium">
-              <ArrowUpRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span className="truncate">{entryTitle(backlink.entry)}</span>
             </span>
             <span className="mt-0.5 block truncate text-xs text-muted-foreground">
@@ -1396,48 +1393,72 @@ function JournalEntryBacklinks({ backlinks }: { backlinks: JournalBacklink[] }) 
   );
 }
 
-function NotebookEntryContent({ entry }: { entry: ManualJournalTimelineEntry }) {
+function NotebookEntryContent({
+  entry,
+  compact = false,
+  textClassName = "text-sm leading-6",
+}: {
+  entry: ManualJournalTimelineEntry;
+  compact?: boolean;
+  textClassName?: string;
+}) {
   const note = getManualNote(entry);
-  const title = displayEntryTitle(entry);
+  const media = getManualNoteMedia(entry);
+  const content = compact ? (
+    <>
+      <JournalEntryExcerpt markdown={note.content} quote={entry.type === "passage"} />
+      {media.length > 0 && (
+        <JournalEntryMediaContent
+          markdown=""
+          media={media}
+          thumbnail
+          interactiveMedia={false}
+          visibleMediaLimit={1}
+          className="mt-3"
+          imageClassName="h-20 rounded object-cover"
+          captionClassName="line-clamp-1 text-xs"
+        />
+      )}
+    </>
+  ) : (
+    <JournalEntryMediaContent
+      markdown={note.content}
+      media={media}
+      className={textClassName}
+      imageClassName="max-h-96"
+    />
+  );
 
   if (entry.type === "passage") {
     return (
       <QuoteBlock
-        attribution={
-          note.attribution ? (
-            <span className="font-serif italic">- {note.attribution}</span>
-          ) : null
-        }
-        className="gap-x-2"
-        markClassName="text-muted-foreground/40"
+        attribution={note.attribution ? <span className="font-serif italic">- {note.attribution}</span> : null}
+        attributionClassName={compact ? "text-xs" : undefined}
+        markClassName={cn("text-muted-foreground/40", compact && "text-2xl")}
       >
-        <JournalEntryMediaContent
-          markdown={note.content}
-          media={getManualNoteMedia(entry)}
-          className="text-base leading-8 text-foreground"
-          imageClassName="max-h-96"
-        />
+        {content}
       </QuoteBlock>
     );
   }
 
   return (
-    <div className="space-y-3">
-      {title && <AppHeading level={3} as="h3">{title}</AppHeading>}
-      <JournalEntryMediaContent
-        markdown={note.content}
-        media={getManualNoteMedia(entry)}
-        className="text-base leading-8 text-foreground"
-        imageClassName="max-h-96"
-      />
+    <div className="space-y-2">
+      <JournalReviewHeading entry={entry} />
+      {content}
+      {entry.type === "review" && note.attribution && (
+        <p className="font-serif text-xs italic text-muted-foreground">- {note.attribution}</p>
+      )}
     </div>
   );
 }
 
-function NotebookEntryMeta({ entry, parentContextLabel }: { entry: JournalTimelineEntry; parentContextLabel?: string | null }) {
+function NotebookEntryMeta({ entry, parentContextLabel, onTagClick }: {
+  entry: JournalTimelineEntry;
+  parentContextLabel?: string | null;
+  onTagClick?: () => void;
+}) {
   const note = isManualEntry(entry) ? getManualNote(entry) : null;
   const details = [
-    entryPage(entry),
     parentContextLabel ? `with ${parentContextLabel}` : null,
     isBookJournalEntryRecordEntry(entry) && entry.relatedBookTitle && entry.relatedContext ? entry.relatedBookTitle : null,
   ].filter((detail): detail is string => Boolean(detail));
@@ -1445,15 +1466,11 @@ function NotebookEntryMeta({ entry, parentContextLabel }: { entry: JournalTimeli
 
   if (details.length === 0 && tags.length === 0) return null;
 
-  return <EntryMetadataLine details={details} tags={tags} />;
-}
-
-function EntryMetadataLine({ details, tags }: { details: string[]; tags: string[] }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
       {details.length > 0 && <span>{details.join(" · ")}</span>}
       {tags.map((tag) => (
-        <span key={tag}>#{tag}</span>
+        <JournalEntryTagLink key={tag} tag={tag} entityType={entry.entityType} onClick={onTagClick} />
       ))}
     </div>
   );
@@ -1474,63 +1491,33 @@ function groupJournalEntriesByDate(entries: JournalTimelineEntry[]): Array<{ dat
 
 function replaceManualEntryRecord(
   entry: JournalTimelineEntry,
-  note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
+  note: ManualJournalEntryRecord,
 ): JournalTimelineEntry {
-  if (isBookJournalEntryRecordEntry(entry) && "book_id" in note) {
+  if (!isManualEntry(entry)) return entry;
+  const updated = manualRecordToJournalEntry(note);
+  if (isBookJournalEntryRecordEntry(entry) && isBookJournalEntryRecordEntry(updated) && entry.bookJournalEntry.book_id === updated.bookJournalEntry.book_id) {
     return {
-      ...entry,
-      type: note.label === "quote" ? "passage" : "thought",
-      createdAt: note.entry_date ?? note.created_at,
-      updatedAt: note.updated_at,
-      bookJournalEntry: note,
+      ...updated,
+      id: entry.id,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      relatedBookTitle: entry.relatedBookTitle,
+      relatedContext: entry.relatedContext,
     };
   }
-
-  if (isSeriesJournalEntryRecordEntry(entry) && "series_id" in note) {
-    return {
-      ...entry,
-      type: note.label === "quote" ? "passage" : "thought",
-      createdAt: note.entry_date ?? note.created_at,
-      updatedAt: note.updated_at,
-      seriesJournalEntry: note,
-    };
-  }
-
-  if (isAuthorJournalEntryRecordEntry(entry) && "author_id" in note) {
-    return {
-      ...entry,
-      type: note.label === "quote" ? "passage" : "thought",
-      createdAt: note.entry_date ?? note.created_at,
-      updatedAt: note.updated_at,
-      authorJournalEntry: note,
-    };
-  }
-
-  return entry;
+  return updated;
 }
 
 function entryTitle(entry: JournalTimelineEntry): string {
-  if (isGeneratedBookEntry(entry)) return entry.label;
-  if (isBookJournalEntryRecordEntry(entry)) {
-    if (entry.bookJournalEntry.label === "quote") return "Quote";
-    return "Thought";
-  }
-  if (isSeriesJournalEntryRecordEntry(entry)) return "Thought";
-  if (isAuthorJournalEntryRecordEntry(entry)) return "Thought";
-  return "Journal entry";
+  return isGeneratedBookEntry(entry) ? entry.label : getJournalEntryTypeLabel(entry);
 }
 
 function entryDate(entry: JournalTimelineEntry): string {
-  if (isBookJournalEntryRecordEntry(entry)) return entry.bookJournalEntry.entry_date;
-  if (isSeriesJournalEntryRecordEntry(entry)) return entry.seriesJournalEntry.entry_date;
-  if (isAuthorJournalEntryRecordEntry(entry)) return entry.authorJournalEntry.entry_date;
-  return entry.createdAt;
+  return isManualEntry(entry) ? getManualNote(entry).entry_date : entry.createdAt;
 }
 
 function entryPage(entry: JournalTimelineEntry): string | null {
-  if (isBookJournalEntryRecordEntry(entry)) return formatManualPage(entry.bookJournalEntry);
-  if (isSeriesJournalEntryRecordEntry(entry)) return formatManualPage(entry.seriesJournalEntry);
-  if (isAuthorJournalEntryRecordEntry(entry)) return formatManualPage(entry.authorJournalEntry);
+  if (isManualEntry(entry)) return formatManualPage(getManualNote(entry));
   if (isGeneratedBookEntry(entry) && typeof entry.metadata?.currentPage === "number") {
     return entry.metadata.totalPages
       ? `page ${entry.metadata.currentPage} of ${entry.metadata.totalPages}`
@@ -1541,33 +1528,6 @@ function entryPage(entry: JournalTimelineEntry): string | null {
 
 function journalEntryElementId(entryId: string): string {
   return `journal-entry-${entryId.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-}
-
-function journalEntryLinkPreview(entry: ManualJournalTimelineEntry): string {
-  const content = entryContentText(entry)
-    .replace(/!\[[^\]]*]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)]\([^)]*\)/g, "$1")
-    .replace(/[#*_>`~\-\n]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return content.length > 90 ? `${content.slice(0, 87).trim()}...` : content;
-}
-
-function journalEntryLinkTarget(entry: ManualJournalTimelineEntry): JournalLinkTarget | null {
-  const page = entryPage(entry);
-  const formattedDate = formatJournalDate(entryDate(entry));
-  const descriptionParts = [page, journalEntryLinkPreview(entry)].filter(Boolean);
-  const publicId = getJournalEntryPublicId(entry);
-  if (!publicId) return null;
-
-  return {
-    id: entry.id,
-    publicId,
-    label: `${entryTitle(entry)} · ${formattedDate}`,
-    description: descriptionParts.join(" · "),
-    href: journalHrefForPublicId(publicId),
-  };
 }
 
 function getEntryVisibilityInput(entry: JournalTimelineEntry) {
@@ -1581,83 +1541,22 @@ function getEntryVisibilityInput(entry: JournalTimelineEntry) {
 
 function getManualEntryDialogEntity(
   entry: ManualJournalTimelineEntry,
-): { type: "Book"; id: string } | { type: "Series"; id: string } | { type: "Author"; id: string } {
+): { type: JournalScopeType; id: string } {
   if (isBookJournalEntryRecordEntry(entry)) return { type: "Book", id: entry.bookJournalEntry.book_id };
   if (isSeriesJournalEntryRecordEntry(entry)) return { type: "Series", id: entry.seriesJournalEntry.series_id };
-  return { type: "Author", id: entry.authorJournalEntry.author_id };
+  if (isAuthorJournalEntryRecordEntry(entry)) return { type: "Author", id: entry.authorJournalEntry.author_id };
+  return { type: "Standalone", id: "" };
 }
 
 function manualRecordToJournalEntry(
-  note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
+  note: ManualJournalEntryRecord,
 ): ManualJournalTimelineEntry {
   if ("book_id" in note) return bookJournalEntryToJournalEntry(note);
   if ("series_id" in note) return seriesJournalEntryToJournalEntry(note);
-  return authorJournalEntryToJournalEntry(note);
+  if ("author_id" in note) return authorJournalEntryToJournalEntry(note);
+  return standaloneJournalEntryToJournalEntry(note);
 }
 
-
-function InlineAddEntryComposer({
-  parentEntry,
-  open,
-  entryLinkTargets,
-  onCancel,
-  onSaved,
-}: {
-  parentEntry: ManualJournalTimelineEntry;
-  open: boolean;
-  entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (parentEntry: ManualJournalTimelineEntry, note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
-}) {
-  const [shouldRender, setShouldRender] = useState(open);
-  const entity = getManualEntryDialogEntity(parentEntry);
-  const initialBookId = isBookJournalEntryRecordEntry(parentEntry) ? parentEntry.bookJournalEntry.book_id : "";
-
-  useEffect(() => {
-    if (open) {
-      setShouldRender(true);
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => setShouldRender(false), 180);
-    return () => window.clearTimeout(timeoutId);
-  }, [open]);
-
-  if (!open && !shouldRender) return null;
-
-  return (
-    <div
-      className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
-        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-      )}
-    >
-      <div className="min-h-0 overflow-hidden">
-        <div className="relative pl-10">
-          <CornerDownRight className="absolute left-0 top-4 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <JournalEntryForm
-            active={open}
-            variant="inline"
-            heading={<>Add <em>Note</em></>}
-            autoFocus
-            autoSave
-            initialBookId={initialBookId}
-            entity={entity}
-            initialEntry={null}
-            parentEntryId={parentEntry.sourceId}
-            entryLinkTargets={entryLinkTargets}
-            hideEntitySelector
-            onCancel={onCancel}
-            onEditorBlur={(note) => {
-              if (note) onSaved(parentEntry, note);
-              onCancel();
-            }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function getGeneratedTargetPage(target: GeneratedNoteTarget): number | null {
   return target.session?.currentPage ?? target.entry.metadata?.currentPage ?? null;
@@ -1708,107 +1607,67 @@ function SessionTargetSelector({
   );
 }
 
-function InlineGeneratedNoteComposer({
+function AddGeneratedNoteDialog({
   target,
-  open,
   entryLinkTargets,
-  onCancel,
+  onClose,
+  onCloseAutoFocus,
   onSaved,
 }: {
   target: GeneratedNoteTarget;
-  open: boolean;
   entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (target: GeneratedNoteTarget, note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
+  onClose: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+  onSaved: (target: GeneratedNoteTarget, note: ManualJournalEntryRecord) => void;
 }) {
-  const [shouldRender, setShouldRender] = useState(open);
   const sessions = useMemo(
     () => [...(target.entry.metadata?.sessions ?? [])].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)),
     [target.entry.metadata?.sessions],
   );
-  const initialSessionId = target.session?.id ?? sessions[0]?.id ?? "";
-  const [selectedSessionId, setSelectedSessionId] = useState(initialSessionId);
-
-  useEffect(() => {
-    if (!open) return;
-    setSelectedSessionId(initialSessionId);
-  }, [initialSessionId, open]);
-
+  const [selectedSessionId, setSelectedSessionId] = useState(target.session?.id ?? sessions[0]?.id ?? "");
   const selectedSession = sessions.find((session) => session.id === selectedSessionId) ?? target.session ?? sessions[0];
   const selectedTarget = selectedSession ? { entry: target.entry, session: selectedSession } : target;
 
-  useEffect(() => {
-    if (open) {
-      setShouldRender(true);
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => setShouldRender(false), 180);
-    return () => window.clearTimeout(timeoutId);
-  }, [open]);
-
-  if (!open && !shouldRender) return null;
-
   return (
-    <div
-      className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
-        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+    <AddJournalEntryDialog open attachedNote focusContent lockTarget
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      onCloseAutoFocus={onCloseAutoFocus}
+      entity={{ type: "Book", id: target.entry.entityId }}
+      initialPageStart={getGeneratedTargetPage(selectedTarget)}
+      initialNoteDate={getGeneratedTargetDate(selectedTarget)}
+      systemTags={getGeneratedTargetTags(selectedTarget)}
+      entryLinkTargets={entryLinkTargets}
+      onSaved={(note) => onSaved(selectedTarget, note)}
+      formIntro={target.entry.type === "reading_session" && (
+        <SessionTargetSelector
+          id={`note-session-${target.entry.id}`}
+          sessions={sessions}
+          selectedSessionId={selectedSession?.id ?? ""}
+          onSelectedSessionIdChange={setSelectedSessionId}
+        />
       )}
-    >
-      <div className="min-h-0 overflow-hidden">
-        <div className="relative pl-10">
-          <CornerDownRight className="absolute left-0 top-4 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          {target.entry.type === "reading_session" && (
-            <SessionTargetSelector
-              id={`note-session-${target.entry.id}`}
-              sessions={sessions}
-              selectedSessionId={selectedSession?.id ?? ""}
-              onSelectedSessionIdChange={setSelectedSessionId}
-            />
-          )}
-          <JournalEntryForm
-            key={selectedSession?.id ?? target.entry.id}
-            active={open}
-            variant="inline"
-            heading={<>Add <em>Note</em></>}
-            autoFocus
-            autoSave
-            initialBookId={selectedTarget.entry.entityId}
-            entity={{ type: "Book", id: selectedTarget.entry.entityId }}
-            initialEntry={null}
-            initialPageStart={getGeneratedTargetPage(selectedTarget)}
-            initialNoteDate={getGeneratedTargetDate(selectedTarget)}
-            systemTags={getGeneratedTargetTags(selectedTarget)}
-            entryLinkTargets={entryLinkTargets}
-            hideEntitySelector
-            onCancel={onCancel}
-            onEditorBlur={(note) => {
-              if (note) onSaved(selectedTarget, note);
-              onCancel();
-            }}
-          />
-        </div>
-      </div>
-    </div>
+    />
   );
 }
 
-function InlineEditReplyComposer({
+function EditJournalEntryDialog({
   entry,
   generatedParentEntry,
   entryLinkTargets,
-  onCancel,
+  onClose,
+  onCloseAutoFocus,
   onSaved,
 }: {
   entry: ManualJournalTimelineEntry;
   generatedParentEntry?: GeneratedBookJournalEntry | null;
   entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (entry: ManualJournalTimelineEntry, note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
+  onClose: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+  onSaved: (note: ManualJournalEntryRecord) => void;
 }) {
   const entity = getManualEntryDialogEntity(entry);
   const initialBookId = isBookJournalEntryRecordEntry(entry) ? entry.bookJournalEntry.book_id : "";
+  const note = getManualNote(entry);
   const sessions = useMemo(
     () => [...(generatedParentEntry?.metadata?.sessions ?? [])].sort((a, b) => a.loggedAt.localeCompare(b.loggedAt)),
     [generatedParentEntry?.metadata?.sessions],
@@ -1819,52 +1678,38 @@ function InlineEditReplyComposer({
       .find((sessionId): sessionId is string => Boolean(sessionId)) ??
     sessions[0]?.id ??
     "";
-  const [selectedSessionId, setSelectedSessionId] = useState(initialSessionId);
-
-  useEffect(() => {
-    setSelectedSessionId(initialSessionId);
-  }, [initialSessionId]);
-
+  const [sessionIdOverride, setSessionIdOverride] = useState("");
+  const selectedSessionId = sessionIdOverride || initialSessionId;
   const selectedSession = sessions.find((session) => session.id === selectedSessionId);
-  const selectedTarget = generatedParentEntry && selectedSession
+  const newTarget = generatedParentEntry && selectedSession && selectedSessionId !== initialSessionId
     ? { entry: generatedParentEntry, session: selectedSession }
     : null;
 
   return (
-    <div className="relative pl-8">
-      <CornerDownRight className="absolute left-0 top-4 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-      {generatedParentEntry?.type === "reading_session" && (
+    <AddJournalEntryDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      onCloseAutoFocus={onCloseAutoFocus}
+      initialBookId={initialBookId}
+      entity={entity}
+      initialEntry={note}
+      lockTarget={isAttachedNote(entry)}
+      initialPageStart={newTarget ? getGeneratedTargetPage(newTarget) : note.page_start}
+      initialNoteDate={newTarget ? getGeneratedTargetDate(newTarget) : note.entry_date}
+      preferInitialPageAndDate={Boolean(sessionIdOverride)}
+      systemTags={newTarget ? getGeneratedTargetTags(newTarget) : undefined}
+      replaceSystemTagPrefixes={newTarget ? [READING_LOG_NOTE_TAG_PREFIX] : undefined}
+      entryLinkTargets={entryLinkTargets}
+      onSaved={onSaved}
+      formIntro={sessions.length > 1 && (
         <SessionTargetSelector
           id={`edit-note-session-${entry.id}`}
           sessions={sessions}
           selectedSessionId={selectedSession?.id ?? ""}
-          onSelectedSessionIdChange={setSelectedSessionId}
+          onSelectedSessionIdChange={setSessionIdOverride}
         />
       )}
-      <JournalEntryForm
-        key={selectedSession?.id ?? entry.id}
-        active
-        variant="inline"
-        heading={<><em>Edit</em> Note</>}
-        autoFocus
-        autoSave
-        initialBookId={initialBookId}
-        entity={entity}
-        initialEntry={getManualNote(entry)}
-        initialPageStart={selectedTarget ? getGeneratedTargetPage(selectedTarget) : undefined}
-        initialNoteDate={selectedTarget ? getGeneratedTargetDate(selectedTarget) : undefined}
-        preferInitialPageAndDate={Boolean(selectedTarget)}
-        systemTags={selectedTarget ? getGeneratedTargetTags(selectedTarget) : undefined}
-        replaceSystemTagPrefixes={selectedTarget ? [READING_LOG_NOTE_TAG_PREFIX] : undefined}
-        entryLinkTargets={entryLinkTargets}
-        hideEntitySelector
-        onCancel={onCancel}
-        onEditorBlur={(note) => {
-          if (note) onSaved(entry, note);
-          onCancel();
-        }}
-      />
-    </div>
+    />
   );
 }
 
@@ -1883,7 +1728,7 @@ function InlineJournalEntryComposer({
   initialTags?: string[];
   entryLinkTargets: JournalLinkTarget[];
   onCancel: () => void;
-  onSaved: (note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
+  onSaved: (note: ManualJournalEntryRecord) => void;
 }) {
   const [shouldRender, setShouldRender] = useState(open);
 
@@ -1936,143 +1781,30 @@ function InlineJournalEntryComposer({
   );
 }
 
-function InlineEditEntryComposer({
-  entry,
-  entryLinkTargets,
-  onCancel,
-  onSaved,
-}: {
-  entry: ManualJournalTimelineEntry;
-  entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (
-    entry: ManualJournalTimelineEntry,
-    note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
-    options?: { close?: boolean },
-  ) => void;
-}) {
-  const entity = getManualEntryDialogEntity(entry);
-  const initialBookId = isBookJournalEntryRecordEntry(entry) ? entry.bookJournalEntry.book_id : "";
-
-  return (
-    <JournalEntryForm
-      active
-      variant="inline"
-      autoFocus
-      autoSave
-      initialBookId={initialBookId}
-      entity={entity}
-      initialEntry={getManualNote(entry)}
-      entryLinkTargets={entryLinkTargets}
-      hideEntitySelector
-      onCancel={onCancel}
-      onSaved={(note) => {
-        onSaved(entry, note, { close: false });
-      }}
-      onSubmitSaved={(note) => {
-        onSaved(entry, note, { close: true });
-      }}
-      onEditorBlur={(note) => {
-        if (note) onSaved(entry, note, { close: false });
-      }}
-    />
-  );
+function manualEntryFields(note: ManualJournalEntryRecord): BookJournalEntryRecordFieldsInput {
+  return {
+    label: note.label,
+    attribution: note.attribution ?? undefined,
+    content: note.content,
+    tags: note.tags,
+    pageStart: note.page_start,
+    noteDate: note.entry_date,
+    isFavorite: note.is_favorite,
+  };
 }
 
-function TimelineInlineAddEntryComposerRow({
-  parentEntry,
-  open,
-  entryLinkTargets,
-  onCancel,
-  onSaved,
-}: {
-  parentEntry: ManualJournalTimelineEntry;
-  open: boolean;
-  entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (parentEntry: ManualJournalTimelineEntry, note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
-}) {
-  return (
-    <div className="grid grid-cols-[1.5rem_5.5rem_minmax(0,1fr)] gap-3">
-      <div aria-hidden="true" />
-      <div aria-hidden="true" />
-      <div>
-        <InlineAddEntryComposer
-          parentEntry={parentEntry}
-          open={open}
-          entryLinkTargets={entryLinkTargets}
-          onCancel={onCancel}
-          onSaved={onSaved}
-        />
-      </div>
-    </div>
-  );
-}
-
-function TimelineInlineGeneratedNoteComposerRow({
-  target,
-  open,
-  entryLinkTargets,
-  onCancel,
-  onSaved,
-}: {
-  target: GeneratedNoteTarget;
-  open: boolean;
-  entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (target: GeneratedNoteTarget, note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
-}) {
-  return (
-    <div className="grid grid-cols-[1.5rem_5.5rem_minmax(0,1fr)] gap-3">
-      <div aria-hidden="true" />
-      <div aria-hidden="true" />
-      <div>
-        <InlineGeneratedNoteComposer
-          target={target}
-          open={open}
-          entryLinkTargets={entryLinkTargets}
-          onCancel={onCancel}
-          onSaved={onSaved}
-        />
-      </div>
-    </div>
-  );
-}
-
-function TimelineInlineEditReplyComposerRow({
-  entry,
-  generatedParentEntry,
-  entryLinkTargets,
-  onCancel,
-  onSaved,
-}: {
-  entry: ManualJournalTimelineEntry;
-  generatedParentEntry?: GeneratedBookJournalEntry | null;
-  entryLinkTargets: JournalLinkTarget[];
-  onCancel: () => void;
-  onSaved: (entry: ManualJournalTimelineEntry, note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
-}) {
-  return (
-    <div className="grid grid-cols-[1.5rem_5.5rem_minmax(0,1fr)] gap-3">
-      <div aria-hidden="true" />
-      <div aria-hidden="true" />
-      <div>
-        <InlineEditReplyComposer
-          entry={entry}
-          generatedParentEntry={generatedParentEntry}
-          entryLinkTargets={entryLinkTargets}
-          onCancel={onCancel}
-          onSaved={onSaved}
-        />
-      </div>
-    </div>
-  );
+function saveManualEntryFields(entry: ManualJournalTimelineEntry, fields: BookJournalEntryRecordFieldsInput) {
+  if (entry.source === "book_note") return updateBookJournalEntryRecord({ ...fields, noteId: entry.sourceId });
+  if (entry.source === "series_note") return updateSeriesJournalEntryRecord({ ...fields, noteId: entry.sourceId });
+  if (entry.source === "author_note") return updateAuthorJournalEntryRecord({ ...fields, noteId: entry.sourceId });
+  return saveStandaloneJournalEntry(fields, { id: entry.sourceId, userId: entry.standaloneJournalEntry.user_id });
 }
 
 async function deleteManualEntry(entry: JournalTimelineEntry) {
   if (isBookJournalEntryRecordEntry(entry)) return deleteBookJournalEntryRecord(entry.bookJournalEntry.id);
   if (isSeriesJournalEntryRecordEntry(entry)) return deleteSeriesJournalEntryRecord(entry.seriesJournalEntry.id);
   if (isAuthorJournalEntryRecordEntry(entry)) return deleteAuthorJournalEntryRecord(entry.authorJournalEntry.id);
+  if (entry.source === "standalone_note") return deleteStandaloneJournalEntry(entry.sourceId);
 }
 
 async function fetchRepliesForEntry(entry: ManualJournalTimelineEntry): Promise<ManualJournalTimelineEntry[]> {
@@ -2082,7 +1814,10 @@ async function fetchRepliesForEntry(entry: ManualJournalTimelineEntry): Promise<
   if (isSeriesJournalEntryRecordEntry(entry)) {
     return getSeriesJournalReplies(entry.seriesJournalEntry.id).then((items) => items.map(seriesJournalEntryToJournalEntry));
   }
-  return getAuthorJournalReplies(entry.authorJournalEntry.id).then((items) => items.map(authorJournalEntryToJournalEntry));
+  if (isAuthorJournalEntryRecordEntry(entry)) {
+    return getAuthorJournalReplies(entry.sourceId).then((items) => items.map(authorJournalEntryToJournalEntry));
+  }
+  return getStandaloneJournalReplies(entry.sourceId).then((items) => items.map(standaloneJournalEntryToJournalEntry));
 }
 
 export default function JournalTimeline({
@@ -2091,8 +1826,11 @@ export default function JournalTimeline({
   emptyMessage = "No journal entries yet.",
   className,
   layout = "timeline",
+  listView,
+  renderListControls,
   sortMode = "entry-date",
   selectedEntryId = null,
+  initialEntryLimit,
   previewMode,
   inlineComposer,
   onEntryUpdated,
@@ -2102,24 +1840,36 @@ export default function JournalTimeline({
 }: JournalTimelineProps) {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [readingEntry, setReadingEntry] = useState<JournalTimelineEntry | null>(null);
+  const [readerOpen, setReaderOpen] = useState(false);
+  const readerContentRef = useRef<HTMLDivElement>(null);
+  const readerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [showAllEntries, setShowAllEntries] = useState(Boolean(selectedEntryId));
   const [editingEntry, setEditingEntry] = useState<ManualJournalTimelineEntry | null>(null);
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const noteTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const savedGeneratedNotesRef = useRef(new Set<string>());
   const [composerParentEntry, setComposerParentEntry] = useState<ManualJournalTimelineEntry | null>(null);
   const [generatedComposerTarget, setGeneratedComposerTarget] = useState<GeneratedNoteTarget | null>(null);
   const [optimisticUncompressedReadingLogIds, setOptimisticUncompressedReadingLogIds] = useState<Set<string>>(new Set());
-  const [editingReplyEntry, setEditingReplyEntry] = useState<ManualJournalTimelineEntry | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteTarget | null>(null);
   const [pendingRelationshipAction, setPendingRelationshipAction] = useState<PendingRelationshipAction | null>(null);
+  const cancelUnattach = useRef<HTMLButtonElement>(null);
   const [attachingEntry, setAttachingEntry] = useState<ManualJournalTimelineEntry | null>(null);
   const [attachingError, setAttachingError] = useState<string | null>(null);
   const [attachingBusyEntryId, setAttachingBusyEntryId] = useState<string | null>(null);
   const [timelineRepliesByParentId, setTimelineRepliesByParentId] = useState<Record<string, ManualJournalTimelineEntry[]>>({});
+  const [repliesLoaded, setRepliesLoaded] = useState(false);
   const [globalJournalLinkEntries, setGlobalJournalLinkEntries] = useState<ManualJournalTimelineEntry[]>([]);
   const [hiddenEntries, setHiddenEntries] = useState<Set<string>>(new Set());
+  const [visibilityLoaded, setVisibilityLoaded] = useState(false);
   const [hiddenSectionOpen, setHiddenSectionOpen] = useState(false);
   const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
   const highlightTimeoutRef = useRef<number | null>(null);
   const consumedSelectedEntryIdRef = useRef<string | null>(null);
+  const visibleEntriesRef = useRef<HTMLDivElement>(null);
   const visibleEntries = useMemo(() => entries, [entries]);
   const generatedPanelReferenceEntries = useMemo(() => {
     const generatedEntries = new Map<string, GeneratedBookJournalEntry>();
@@ -2145,52 +1895,32 @@ export default function JournalTimeline({
 
     return expandedEntries;
   }, [optimisticUncompressedReadingLogIds, visibleEntries]);
-  const entity = entries[0] ? { type: entries[0].entityType, id: entries[0].entityId } : null;
+  const entityType = listView ? undefined : entries[0]?.entityType;
+  const entityId = listView ? undefined : entries[0]?.entityId;
+  const showAcrossEntities = Boolean(listView);
 
   useEffect(() => {
-    const parentEntries = visibleEntries.filter((entry): entry is ManualJournalTimelineEntry => (
-      isManualEntry(entry) && !isReplyEntry(entry)
-    ));
-
-    if (parentEntries.length === 0) {
-      setTimelineRepliesByParentId({});
-      return;
-    }
-
-    let cancelled = false;
-    Promise.all(parentEntries.map((entry) => fetchRepliesForEntry(entry).then((replies) => [entry.sourceId, replies] as const)))
-      .then((results) => {
-        if (cancelled) return;
-        setTimelineRepliesByParentId(Object.fromEntries(results));
-      })
-      .catch(() => {
-        if (!cancelled) setTimelineRepliesByParentId({});
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [visibleEntries]);
-
-  useEffect(() => {
-    if (!entity) {
+    if (!showAcrossEntities && !entityId) {
       setHiddenEntries(new Set());
       return;
     }
 
     let cancelled = false;
-    fetchHiddenJournalEntries(entity.type, entity.id)
+    fetchHiddenJournalEntries(entityType && entityId ? { type: entityType, id: entityId } : undefined)
       .then((data) => {
         if (!cancelled) setHiddenEntries(getHiddenJournalEntryKeys(data));
       })
       .catch(() => {
         if (!cancelled) setHiddenEntries(new Set());
+      })
+      .finally(() => {
+        if (!cancelled) setVisibilityLoaded(true);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [entity?.id, entity?.type]);
+  }, [entityId, entityType, showAcrossEntities, user?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2228,6 +1958,80 @@ export default function JournalTimeline({
     });
     return { visible, hidden };
   }, [displayEntries, generatedAttachmentTagsInTimeline, hiddenEntries, sortMode]);
+  const matchesEntry = listView?.matchesEntry;
+  const compareEntries = listView?.compareEntries;
+  const hasListControls = Boolean(renderListControls);
+  const tagFilterActive = listView?.tagFilterActive;
+  const tagsLoading = !visibilityLoaded || !repliesLoaded;
+  const tagOptions = useMemo(() => {
+    if (!hasListControls || tagsLoading) return null;
+    const tags = splitEntries.visible.filter(isManualEntry).flatMap((entry) => {
+      const replies = timelineRepliesByParentId[entry.sourceId] ?? [];
+      return [
+        ...getJournalEntryTags(entry),
+        ...replies
+          .filter((reply) => !hiddenEntries.has(getJournalVisibilityKey(getEntryVisibilityInput(reply))))
+          .flatMap(getJournalEntryTags),
+      ];
+    });
+    return visibleJournalTags(tags).sort((a, b) => a.localeCompare(b));
+  }, [hasListControls, tagsLoading, splitEntries.visible, timelineRepliesByParentId, hiddenEntries]);
+  const listEntries = useMemo(() => {
+    if (layout !== "list") return [];
+    const matchingEntries = groupJournalEntriesByDate(splitEntries.visible).flatMap(group => group.entries)
+      .filter(isManualEntry)
+      .filter((entry) => {
+        if (!matchesEntry || selectedEntryId === entry.sourceId || matchesEntry(entry)) return true;
+        return timelineRepliesByParentId[entry.sourceId]?.some((reply) =>
+          selectedEntryId === reply.sourceId ||
+          (!hiddenEntries.has(getJournalVisibilityKey(getEntryVisibilityInput(reply))) && matchesEntry(reply))
+        );
+      });
+    return compareEntries ? matchingEntries.sort(compareEntries) : matchingEntries;
+  }, [layout, splitEntries.visible, matchesEntry, compareEntries, selectedEntryId, timelineRepliesByParentId, hiddenEntries]);
+  const hiddenListEntries = useMemo(() => {
+    if (tagFilterActive) return [];
+    if (!listView) return splitEntries.hidden;
+    const matchingEntries = splitEntries.hidden.filter(isManualEntry)
+      .filter((entry) => !matchesEntry || matchesEntry(entry));
+    return compareEntries ? matchingEntries.sort(compareEntries) : matchingEntries;
+  }, [tagFilterActive, listView, splitEntries.hidden, matchesEntry, compareEntries]);
+  const renderedListEntries = useMemo(() => (
+    initialEntryLimit === undefined || showAllEntries || selectedEntryId
+      ? listEntries
+      : listEntries.slice(0, initialEntryLimit)
+  ), [initialEntryLimit, listEntries, selectedEntryId, showAllEntries]);
+  const entriesForReplies = layout === "list" && initialEntryLimit !== undefined ? renderedListEntries : visibleEntries;
+
+  useEffect(() => {
+    const parentEntries = entriesForReplies.filter((entry): entry is ManualJournalTimelineEntry => (
+      isManualEntry(entry) && !isReplyEntry(entry)
+    ));
+
+    if (parentEntries.length === 0) {
+      setTimelineRepliesByParentId({});
+      setRepliesLoaded(true);
+      return;
+    }
+
+    let cancelled = false;
+    Promise.all(parentEntries.map((entry) => fetchRepliesForEntry(entry).then((replies) => [entry.sourceId, replies] as const)))
+      .then((results) => {
+        if (cancelled) return;
+        setTimelineRepliesByParentId(Object.fromEntries(results));
+      })
+      .catch(() => {
+        if (!cancelled) setTimelineRepliesByParentId({});
+      })
+      .finally(() => {
+        if (!cancelled) setRepliesLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [entriesForReplies]);
+
   function isEntryHidden(entry: JournalTimelineEntry): boolean {
     return hiddenEntries.has(getJournalVisibilityKey(getEntryVisibilityInput(entry)));
   }
@@ -2370,10 +2174,13 @@ export default function JournalTimeline({
     if (consumedSelectedEntryIdRef.current === selectedEntryId) return;
 
     const timeoutId = window.setTimeout(() => {
-      const target = document.getElementById(journalEntryElementId(selectedEntryId));
+      const timeline = visibleEntriesRef.current;
+      if (!timeline || timeline.closest("[inert]")) return;
+      const target = timeline.querySelector<HTMLElement>(`#${journalEntryElementId(selectedEntryId)}`);
       if (!target) return;
 
       consumedSelectedEntryIdRef.current = selectedEntryId;
+      if (initialEntryLimit !== undefined) setShowAllEntries(true);
       target.scrollIntoView({ block: "center", behavior: "smooth" });
       target.focus({ preventScroll: true });
       showEntryHighlight(selectedEntryId);
@@ -2386,7 +2193,7 @@ export default function JournalTimeline({
     }, 100);
 
     return () => window.clearTimeout(timeoutId);
-  }, [searchParams, selectedEntryId, setSearchParams, splitEntries.visible]);
+  }, [initialEntryLimit, searchParams, selectedEntryId, setSearchParams, splitEntries.visible, timelineRepliesByParentId]);
 
   async function handleHide(entry: JournalTimelineEntry) {
     if (!user) return;
@@ -2432,41 +2239,33 @@ export default function JournalTimeline({
     }
   }
 
-  function startEditing(entry: JournalTimelineEntry) {
-    if (!isManualEntry(entry)) return;
+  function startEditing(entry: ManualJournalTimelineEntry, trigger: HTMLButtonElement | null) {
+    editTriggerRef.current = trigger;
     setComposerParentEntry(null);
     setGeneratedComposerTarget(null);
     const editableId = "originalId" in entry && typeof entry.originalId === "string"
       ? entry.originalId
       : entry.id;
-    const editableEntry: ManualJournalTimelineEntry = { ...entry, id: editableId } as ManualJournalTimelineEntry;
-
-    if (isAttachedNote(editableEntry)) {
-      setEditingEntry(null);
-      setEditingReplyEntry(editableEntry);
-      return;
-    }
-
-    setEditingEntry(editableEntry);
-    setEditingReplyEntry(null);
+    setEditingEntry({ ...entry, id: editableId });
   }
 
-  function startReply(entry: JournalTimelineEntry) {
+  function startReply(entry: JournalTimelineEntry, trigger: HTMLButtonElement | null) {
     if (isGeneratedAttachableEntry(entry)) {
+      noteTriggerRef.current = trigger;
+      savedGeneratedNotesRef.current.clear();
       const sessions = entry.metadata?.sessions ?? [];
       setComposerParentEntry(null);
       setEditingEntry(null);
-      setEditingReplyEntry(null);
 
       setGeneratedComposerTarget({ entry, session: sessions[0] });
       return;
     }
 
     if (!isManualEntry(entry) || isReplyEntry(entry) || isAttachedGeneratedNote(entry)) return;
+    noteTriggerRef.current = trigger;
     setComposerParentEntry(entry);
     setGeneratedComposerTarget(null);
     setEditingEntry(null);
-    setEditingReplyEntry(null);
   }
 
   function startAttaching(entry: ManualJournalTimelineEntry) {
@@ -2477,7 +2276,7 @@ export default function JournalTimeline({
   async function updateManualEntryParent(
     entry: ManualJournalTimelineEntry,
     parentEntryId: string | null,
-  ): Promise<BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord> {
+  ): Promise<ManualJournalEntryRecord> {
     const note = getManualNote(entry);
     const tags = normalizeJournalTags(note.tags).filter(
       (tag) => parentEntryId
@@ -2485,45 +2284,7 @@ export default function JournalTimeline({
         : true,
     );
 
-    if (isBookJournalEntryRecordEntry(entry)) {
-      return updateBookJournalEntryRecord({
-        noteId: entry.bookJournalEntry.id,
-        label: entry.bookJournalEntry.label,
-        attribution: entry.bookJournalEntry.attribution ?? undefined,
-        content: entry.bookJournalEntry.content,
-        tags,
-        pageStart: entry.bookJournalEntry.page_start ?? undefined,
-        noteDate: entry.bookJournalEntry.entry_date,
-        isFavorite: entry.bookJournalEntry.is_favorite,
-        parentEntryId,
-      });
-    }
-
-    if (isSeriesJournalEntryRecordEntry(entry)) {
-      return updateSeriesJournalEntryRecord({
-        noteId: entry.seriesJournalEntry.id,
-        label: entry.seriesJournalEntry.label,
-        attribution: entry.seriesJournalEntry.attribution ?? undefined,
-        content: entry.seriesJournalEntry.content,
-        tags,
-        pageStart: entry.seriesJournalEntry.page_start ?? undefined,
-        noteDate: entry.seriesJournalEntry.entry_date,
-        isFavorite: entry.seriesJournalEntry.is_favorite,
-        parentEntryId,
-      });
-    }
-
-    return updateAuthorJournalEntryRecord({
-      noteId: entry.authorJournalEntry.id,
-      label: entry.authorJournalEntry.label,
-      attribution: entry.authorJournalEntry.attribution ?? undefined,
-      content: entry.authorJournalEntry.content,
-      tags,
-      pageStart: entry.authorJournalEntry.page_start ?? undefined,
-      noteDate: entry.authorJournalEntry.entry_date,
-      isFavorite: entry.authorJournalEntry.is_favorite,
-      parentEntryId,
-    });
+    return saveManualEntryFields(entry, { ...manualEntryFields(note), tags, parentEntryId });
   }
 
   async function handleAttachTarget(target: ManualJournalTimelineEntry) {
@@ -2551,7 +2312,6 @@ export default function JournalTimeline({
       if (isAttachedGeneratedNote(attachingEntry)) {
         updateOptimisticReadingSessionSplitsAfterUnattach(attachingEntry);
       }
-      setEditingReplyEntry((current) => (current?.id === attachingEntry.id ? null : current));
       setAttachingEntry(null);
       onEntryUpdated?.(updatedEntry);
     } catch (error) {
@@ -2590,46 +2350,9 @@ export default function JournalTimeline({
       const tags = normalizeJournalTags(note.tags).filter(
         (tag) => !tag.startsWith(GENERATED_EVENT_NOTE_TAG_PREFIX) && !tag.startsWith(READING_LOG_NOTE_TAG_PREFIX),
       );
-      let updatedNote: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord;
-
-      if (isBookJournalEntryRecordEntry(entry)) {
-        updatedNote = await updateBookJournalEntryRecord({
-          noteId: entry.bookJournalEntry.id,
-          label: entry.bookJournalEntry.label,
-          attribution: entry.bookJournalEntry.attribution ?? undefined,
-          content: entry.bookJournalEntry.content,
-          tags,
-          pageStart: entry.bookJournalEntry.page_start ?? undefined,
-          noteDate: entry.bookJournalEntry.entry_date,
-          isFavorite: entry.bookJournalEntry.is_favorite,
-          parentEntryId: null,
-        });
-      } else if (isSeriesJournalEntryRecordEntry(entry)) {
-        updatedNote = await updateSeriesJournalEntryRecord({
-          noteId: entry.seriesJournalEntry.id,
-          label: entry.seriesJournalEntry.label,
-          attribution: entry.seriesJournalEntry.attribution ?? undefined,
-          content: entry.seriesJournalEntry.content,
-          tags,
-          pageStart: entry.seriesJournalEntry.page_start ?? undefined,
-          noteDate: entry.seriesJournalEntry.entry_date,
-          isFavorite: entry.seriesJournalEntry.is_favorite,
-          parentEntryId: null,
-        });
-      } else {
-        updatedNote = await updateAuthorJournalEntryRecord({
-          noteId: entry.authorJournalEntry.id,
-          label: entry.authorJournalEntry.label,
-          attribution: entry.authorJournalEntry.attribution ?? undefined,
-          content: entry.authorJournalEntry.content,
-          tags,
-          pageStart: entry.authorJournalEntry.page_start ?? undefined,
-          noteDate: entry.authorJournalEntry.entry_date,
-          isFavorite: entry.authorJournalEntry.is_favorite,
-          parentEntryId: null,
-        });
-      }
-
+      const updatedNote = await saveManualEntryFields(entry, {
+        ...manualEntryFields(note), tags, parentEntryId: null,
+      });
       const updatedEntry = replaceManualEntryRecord(entry, updatedNote) as ManualJournalTimelineEntry;
       const parentEntryId = note.parent_entry_id;
       if (parentEntryId) {
@@ -2639,7 +2362,6 @@ export default function JournalTimeline({
         }));
       }
       updateOptimisticReadingSessionSplitsAfterUnattach(entry);
-      setEditingReplyEntry(null);
       setPendingRelationshipAction(null);
       onEntryUpdated?.(updatedEntry);
     } finally {
@@ -2662,43 +2384,9 @@ export default function JournalTimeline({
     try {
       const note = getManualNote(entry);
       const nextFavorite = !note.is_favorite;
-      let updatedNote: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord;
-
-      if (isBookJournalEntryRecordEntry(entry)) {
-        updatedNote = await updateBookJournalEntryRecord({
-          noteId: entry.bookJournalEntry.id,
-          label: entry.bookJournalEntry.label,
-          attribution: entry.bookJournalEntry.attribution ?? undefined,
-          content: entry.bookJournalEntry.content,
-          tags: entry.bookJournalEntry.tags ?? undefined,
-          pageStart: entry.bookJournalEntry.page_start ?? undefined,
-          noteDate: entry.bookJournalEntry.entry_date,
-          isFavorite: nextFavorite,
-        });
-      } else if (isSeriesJournalEntryRecordEntry(entry)) {
-        updatedNote = await updateSeriesJournalEntryRecord({
-          noteId: entry.seriesJournalEntry.id,
-          label: entry.seriesJournalEntry.label,
-          attribution: entry.seriesJournalEntry.attribution ?? undefined,
-          content: entry.seriesJournalEntry.content,
-          tags: entry.seriesJournalEntry.tags ?? undefined,
-          pageStart: entry.seriesJournalEntry.page_start ?? undefined,
-          noteDate: entry.seriesJournalEntry.entry_date,
-          isFavorite: nextFavorite,
-        });
-      } else {
-        updatedNote = await updateAuthorJournalEntryRecord({
-          noteId: entry.authorJournalEntry.id,
-          label: entry.authorJournalEntry.label,
-          attribution: entry.authorJournalEntry.attribution ?? undefined,
-          content: entry.authorJournalEntry.content,
-          tags: entry.authorJournalEntry.tags ?? undefined,
-          pageStart: entry.authorJournalEntry.page_start ?? undefined,
-          noteDate: entry.authorJournalEntry.entry_date,
-          isFavorite: nextFavorite,
-        });
-      }
-
+      const updatedNote = await saveManualEntryFields(entry, {
+        ...manualEntryFields(note), isFavorite: nextFavorite,
+      });
       const updatedEntry = replaceManualEntryRecord(entry, updatedNote);
       const updatedManualEntry = updatedEntry as ManualJournalTimelineEntry;
       if (isReplyEntry(updatedManualEntry)) {
@@ -2717,45 +2405,64 @@ export default function JournalTimeline({
   }
 
   function handleEditingEntrySaved(
-    note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
-    options: { close?: boolean } = { close: true },
+    note: ManualJournalEntryRecord,
   ) {
     if (!editingEntry) return;
-    const updatedEntry = replaceManualEntryRecord(editingEntry, note);
-    if (options.close) {
-      setEditingEntry(null);
+    if (isAttachedNote(editingEntry)) {
+      handleReplyEditSaved(editingEntry, note);
+      return;
     }
+    const previousTarget = getManualEntryDialogEntity(editingEntry);
+    const destination = getManualEntryDialogEntity(manualRecordToJournalEntry(note));
+    if (previousTarget.id !== destination.id && note.public_id) {
+      navigate(journalRouteForPublicId(note.public_id));
+      return;
+    }
+    const updatedEntry = replaceManualEntryRecord(editingEntry, note);
     onEntryUpdated?.(updatedEntry);
     onEntryEdit?.(updatedEntry);
   }
 
   function handleComposerEntrySaved(
     parentEntry: ManualJournalTimelineEntry,
-    note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
+    note: ManualJournalEntryRecord,
   ) {
     const replyEntry = manualRecordToJournalEntry(note);
     setTimelineRepliesByParentId((current) => ({
       ...current,
-      [parentEntry.sourceId]: [...(current[parentEntry.sourceId] ?? []), replyEntry],
+      [parentEntry.sourceId]: [
+        ...(current[parentEntry.sourceId] ?? []).filter((item) => item.id !== replyEntry.id),
+        replyEntry,
+      ],
     }));
-    setComposerParentEntry(null);
   }
 
   function handleGeneratedNoteSaved(
     target: GeneratedNoteTarget,
-    note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
+    note: ManualJournalEntryRecord,
   ) {
     const createdEntry = manualRecordToJournalEntry(note);
     if (target.session) {
       setOptimisticUncompressedReadingLogIds((current) => new Set(current).add(target.session!.id));
     }
-    setGeneratedComposerTarget(null);
-    onEntryCreated?.(createdEntry);
+    if (savedGeneratedNotesRef.current.has(note.id)) {
+      onEntryUpdated?.(createdEntry);
+    } else {
+      savedGeneratedNotesRef.current.add(note.id);
+      onEntryCreated?.(createdEntry);
+    }
+  }
+
+  function restoreNoteFocus(event: Event) {
+    event.preventDefault();
+    const trigger = noteTriggerRef.current;
+    const fallback = visibleEntriesRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Entry actions"]');
+    (trigger?.isConnected ? trigger : fallback)?.focus({ preventScroll: true });
   }
 
   function handleReplyEditSaved(
     entry: ManualJournalTimelineEntry,
-    note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord,
+    note: ManualJournalEntryRecord,
   ) {
     const updatedEntry = replaceManualEntryRecord(entry, note) as ManualJournalTimelineEntry;
     const parentEntryId = getManualNote(updatedEntry).parent_entry_id;
@@ -2788,7 +2495,6 @@ export default function JournalTimeline({
         return next;
       });
     }
-    setEditingReplyEntry(null);
     onEntryUpdated?.(updatedEntry);
   }
 
@@ -2821,7 +2527,6 @@ export default function JournalTimeline({
             });
           }
         });
-      setEditingReplyEntry(null);
       onEntryDeleted?.(entry);
       setPendingDelete(null);
     } finally {
@@ -2840,15 +2545,18 @@ export default function JournalTimeline({
     await performNoteDelete(pendingDelete.entry);
   }
 
-  function handleInlineComposerSaved(note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) {
+  function handleInlineComposerSaved(note: ManualJournalEntryRecord) {
     onEntryCreated?.(manualRecordToJournalEntry(note));
   }
 
   if (entries.length === 0 && !inlineComposer?.open) {
     return (
-      <div className="flex h-40 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-        {emptyMessage}
-      </div>
+      <>
+        {renderListControls?.(entries.length === 0 ? [] : tagOptions)}
+        <div className="flex h-40 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
+          {emptyMessage}
+        </div>
+      </>
     );
   }
 
@@ -2868,6 +2576,23 @@ export default function JournalTimeline({
     );
   }
 
+  function readEntry(entry: JournalTimelineEntry, trigger: HTMLButtonElement) {
+    readerTriggerRef.current = trigger;
+    setReadingEntry(entry);
+    setReaderOpen(true);
+  }
+
+  const readingText = readingEntry && isGeneratedBookEntry(readingEntry)
+    ? readingEntry.description ?? ""
+    : readingEntry ? entryContentText(readingEntry) : "";
+  const editedSessionTags = editingEntry ? new Set(getAttachedGeneratedNoteTags(editingEntry)) : null;
+  const editedSessionParent = editedSessionTags?.size
+    ? generatedPanelReferenceEntries.find((entry) => getGeneratedEntryNoteTags(entry).some((tag) => editedSessionTags.has(tag)))
+    : undefined;
+  const readerTextClassName = readingText.length > 2400 || readingText.split("\n").length > 30
+    ? "text-[13px] leading-5"
+    : "text-sm leading-6";
+
   function attachedCountForEntry(entry: JournalTimelineEntry): number {
     if (isGeneratedBookEntry(entry)) {
       return getGeneratedEntryNoteTags(entry).flatMap((tag) => generatedAttachedNotesByTag.get(tag) ?? []).length;
@@ -2878,12 +2603,82 @@ export default function JournalTimeline({
     return 0;
   }
 
-  const journalListGroups = layout === "list" ? groupJournalEntriesByDate(splitEntries.visible) : [];
+  function renderListThread(entry: ManualJournalTimelineEntry) {
+    const isHidden = isEntryHidden(entry);
+    const replies = isHidden ? [] : (timelineRepliesByParentId[entry.sourceId] ?? []);
+    const matchesReply = listView?.matchesReply;
+    const timelineReplies = replies.filter((reply) => {
+      if ((tagFilterActive || matchesReply) && isEntryHidden(reply)) return false;
+      return !matchesReply || selectedEntryId === reply.sourceId || matchesReply(reply);
+    });
+
+    return (
+      <div
+        key={entry.id}
+        id={journalEntryElementId(entry.sourceId)}
+        tabIndex={-1}
+        className={cn(
+          "scroll-mt-24 rounded-xl outline-none transition-shadow duration-500",
+          entryHighlightClassName(entry.sourceId),
+        )}
+      >
+        <ListJournalEntry
+          entry={entry}
+          entityPreview={listView?.getEntityPreview?.(entry)}
+          onRead={(trigger) => readEntry(entry, trigger)}
+          busy={busyEntryId === entry.id}
+          isHidden={isHidden}
+          attachedCount={attachedCountForEntry(entry)}
+          backlinks={backlinksByPublicId.get(getJournalEntryPublicId(entry) ?? "") ?? []}
+          onToggleSaved={(item) => void handleToggleSaved(item)}
+          onReply={startReply}
+          onAttach={startAttaching}
+          onUnattach={requestUnattachNote}
+          onToggleHidden={toggleEntryHidden}
+          onEdit={startEditing}
+          onDelete={requestTimelineDelete}
+          parentContextLabel={parentContextLabelsByEntryId.get(entry.id)}
+          allowAttach={(timelineRepliesByParentId[entry.sourceId]?.length ?? 0) === 0}
+        />
+        {timelineReplies.map((reply) => (
+          <div
+            key={reply.id}
+            id={journalEntryElementId(reply.sourceId)}
+            tabIndex={-1}
+            className={cn(
+              "relative mt-2 scroll-mt-24 rounded-xl outline-none transition-shadow duration-500",
+              entryHighlightClassName(reply.sourceId),
+            )}
+          >
+            <CornerDownRight className="pointer-events-none absolute start-0 top-4 size-4 text-muted-foreground" aria-hidden="true" />
+            <span className="sr-only">Attached entry</span>
+            <ListJournalEntry
+              entry={reply}
+              entityPreview={listView?.getEntityPreview?.(reply)}
+              onRead={(trigger) => readEntry(reply, trigger)}
+              busy={busyEntryId === reply.id}
+              isHidden={isEntryHidden(reply)}
+              backlinks={backlinksByPublicId.get(getJournalEntryPublicId(reply) ?? "") ?? []}
+              onToggleSaved={(item) => void handleToggleSaved(item)}
+              onAttach={startAttaching}
+              onUnattach={requestUnattachNote}
+              onToggleHidden={toggleEntryHidden}
+              onEdit={startEditing}
+              onDelete={requestNoteDelete}
+              allowAttach
+              indented
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <>
-      {layout === "list" && splitEntries.visible.length > 0 ? (
-        <div className={cn("mr-auto max-w-5xl space-y-12", className)}>
+      {renderListControls?.(tagOptions)}
+      {layout === "list" && listEntries.length > 0 ? (
+        <div ref={visibleEntriesRef} className={cn("mr-auto max-w-5xl space-y-3", className)}>
           {inlineComposer && (
             <InlineJournalEntryComposer
               open={inlineComposer.open}
@@ -2895,109 +2690,15 @@ export default function JournalTimeline({
               onSaved={handleInlineComposerSaved}
             />
           )}
-          {journalListGroups.map((group) => (
-            <section key={group.dateKey} className="space-y-2">
-              <header className="border-b border-border/70 pb-3">
-                <AppHeading level={1} as="h2">
-                  {formatJournalDate(group.dateKey)}
-                </AppHeading>
-              </header>
-              <div>
-                {group.entries.map((entry) => {
-                  if (!isManualEntry(entry)) return null;
-
-                  const timelineReplies = timelineRepliesByParentId[entry.sourceId] ?? [];
-                  const composerOpen = composerParentEntry?.id === entry.id;
-
-                  return (
-                    <div
-                      key={entry.id}
-                      id={journalEntryElementId(entry.sourceId)}
-                      tabIndex={-1}
-                      className={cn(
-                        "scroll-mt-24 rounded-sm outline-none transition-shadow duration-500",
-                        entryHighlightClassName(entry.sourceId),
-                      )}
-                    >
-                      {editingEntry?.sourceId === entry.sourceId ? (
-                        <InlineEditEntryComposer
-                          entry={entry}
-                          entryLinkTargets={journalLinkTargetsExcept(entry)}
-                          onCancel={() => setEditingEntry(null)}
-                          onSaved={(_editedEntry, note, options) => {
-                            handleEditingEntrySaved(note, options);
-                          }}
-                        />
-                      ) : (
-                        <ListJournalEntry
-                          entry={entry}
-                          busy={busyEntryId === entry.id}
-                          isHidden={isEntryHidden(entry)}
-                          attachedCount={attachedCountForEntry(entry)}
-                          backlinks={backlinksByPublicId.get(getJournalEntryPublicId(entry) ?? "") ?? []}
-                          onToggleSaved={(item) => void handleToggleSaved(item)}
-                          onReply={startReply}
-                          onAttach={startAttaching}
-                          onUnattach={requestUnattachNote}
-                          onToggleHidden={toggleEntryHidden}
-                          onEdit={startEditing}
-                          onDelete={requestTimelineDelete}
-                          parentContextLabel={parentContextLabelsByEntryId.get(entry.id)}
-                          allowAttach={(timelineRepliesByParentId[entry.sourceId]?.length ?? 0) === 0}
-                        />
-                      )}
-                      <InlineAddEntryComposer
-                        parentEntry={entry}
-                        open={composerOpen}
-                        entryLinkTargets={journalLinkTargets}
-                        onCancel={() => setComposerParentEntry(null)}
-                        onSaved={handleComposerEntrySaved}
-                      />
-                      {timelineReplies.map((reply) => (
-                        <div
-                          key={reply.id}
-                          id={journalEntryElementId(reply.sourceId)}
-                          tabIndex={-1}
-                          className={cn(
-                            "scroll-mt-24 rounded-sm outline-none transition-shadow duration-500",
-                            entryHighlightClassName(reply.sourceId),
-                          )}
-                        >
-                          {editingReplyEntry?.id === reply.id ? (
-                            <InlineEditReplyComposer
-                              entry={reply}
-                              generatedParentEntry={null}
-                              entryLinkTargets={journalLinkTargetsExcept(reply)}
-                              onCancel={() => setEditingReplyEntry(null)}
-                              onSaved={handleReplyEditSaved}
-                            />
-                          ) : (
-                            <ListJournalEntry
-                              entry={reply}
-                              busy={busyEntryId === reply.id}
-                              isHidden={isEntryHidden(reply)}
-                              backlinks={backlinksByPublicId.get(getJournalEntryPublicId(reply) ?? "") ?? []}
-                              onToggleSaved={(item) => void handleToggleSaved(item)}
-                              onAttach={startAttaching}
-                              onUnattach={requestUnattachNote}
-                              onToggleHidden={toggleEntryHidden}
-                              onEdit={startEditing}
-                              onDelete={requestNoteDelete}
-                              allowAttach
-                              indented
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+          <div className="space-y-3">{renderedListEntries.map(renderListThread)}</div>
+          {initialEntryLimit !== undefined && listEntries.length > initialEntryLimit && (
+            <Button type="button" variant="outline" aria-expanded={showAllEntries} onClick={() => setShowAllEntries(!showAllEntries)}>
+              {showAllEntries ? "Show fewer" : "Show all"}
+            </Button>
+          )}
         </div>
-      ) : splitEntries.visible.length > 0 ? (
-        <div className={cn(layout === "cards" ? "grid gap-3 md:grid-cols-2" : "space-y-4", className)}>
+      ) : !listView && splitEntries.visible.length > 0 ? (
+        <div ref={visibleEntriesRef} className={cn(layout === "cards" ? "grid gap-3 md:grid-cols-2" : "space-y-4", className)}>
           {inlineComposer && layout !== "cards" && (
             <InlineJournalEntryComposer
               open={inlineComposer.open}
@@ -3012,11 +2713,9 @@ export default function JournalTimeline({
           {splitEntries.visible.map((entry, index) => {
             const parentManualEntry = isManualEntry(entry) ? entry : null;
             const timelineReplies = parentManualEntry ? timelineRepliesByParentId[parentManualEntry.sourceId] ?? [] : [];
-            const composerOpen = parentManualEntry !== null && composerParentEntry?.id === parentManualEntry.id;
             const generatedAttachedNotes = isGeneratedBookEntry(entry)
               ? getGeneratedEntryNoteTags(entry).flatMap((tag) => generatedAttachedNotesByTag.get(tag) ?? [])
               : [];
-            const generatedComposerOpen = isGeneratedBookEntry(entry) && generatedComposerTarget?.entry.id === entry.id;
             return layout === "cards" ? (
               <div
                 key={entry.id}
@@ -3030,26 +2729,19 @@ export default function JournalTimeline({
                 {parentContextLabelsByEntryId.has(entry.id) && (
                   <p className="text-xs text-muted-foreground">with {parentContextLabelsByEntryId.get(entry.id)}</p>
                 )}
-                {isManualEntry(entry) && editingEntry?.sourceId === entry.sourceId ? (
-                  <InlineEditEntryComposer
+                {previewMode ? (
+                  <JournalEntryCard
                     entry={entry}
-                    entryLinkTargets={journalLinkTargetsExcept(entry)}
-                    onCancel={() => setEditingEntry(null)}
-                    onSaved={(_editedEntry, note, options) => {
-                      handleEditingEntrySaved(note, options);
-                    }}
+                    date={entryDate(entry)}
+                    onRead={(trigger) => readEntry(entry, trigger)}
+                    showTags={false}
                   />
-                ) : previewMode ? (
-                  <Link
-                    to={previewMode.getEntryHref(entry)}
-                    className="block h-full rounded-lg outline-none transition-colors hover:border-primary/30 focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <JournalEntryCard entry={entry} showTags={false} />
-                  </Link>
                 ) : (
                   <div className="relative h-full">
                     <JournalEntryCard
                       entry={entry}
+                      date={entryDate(entry)}
+                      onRead={(trigger) => readEntry(entry, trigger)}
                       showTags
                       actions={
                         <JournalEntryActionsMenu
@@ -3070,24 +2762,6 @@ export default function JournalTimeline({
                     />
                   </div>
                 )}
-                {isManualEntry(entry) && (
-                  <InlineAddEntryComposer
-                    parentEntry={entry}
-                    open={composerOpen}
-                    entryLinkTargets={journalLinkTargets}
-                    onCancel={() => setComposerParentEntry(null)}
-                    onSaved={handleComposerEntrySaved}
-                  />
-                )}
-                {isGeneratedBookEntry(entry) && generatedComposerTarget?.entry.id === entry.id && (
-                  <InlineGeneratedNoteComposer
-                    target={generatedComposerTarget}
-                    open={generatedComposerOpen}
-                    entryLinkTargets={journalLinkTargets}
-                    onCancel={() => setGeneratedComposerTarget(null)}
-                    onSaved={handleGeneratedNoteSaved}
-                  />
-                )}
               </div>
             ) : (
               <div
@@ -3101,55 +2775,24 @@ export default function JournalTimeline({
                     "before:absolute before:left-3 before:top-6 before:-bottom-4 before:w-px before:bg-border",
                 )}
               >
-                {isManualEntry(entry) && editingEntry?.sourceId === entry.sourceId ? (
-                  <TimelineInlineEditReplyComposerRow
-                    entry={entry}
-                    generatedParentEntry={null}
-                    entryLinkTargets={journalLinkTargetsExcept(entry)}
-                    onCancel={() => setEditingEntry(null)}
-                    onSaved={(editedEntry, note) => {
-                      handleEditingEntrySaved(note);
-                      setEditingEntry((current) => (current?.sourceId === editedEntry.sourceId ? null : current));
-                    }}
-                  />
-                ) : (
-                  <TimelineRow
-                    entry={entry}
-                    index={index}
-                    total={splitEntries.visible.length}
-                    busy={busyEntryId === entry.id}
-                    isHidden={isEntryHidden(entry)}
-                    attachedCount={attachedCountForEntry(entry)}
-                    onToggleSaved={(item) => void handleToggleSaved(item)}
-                    onReply={startReply}
-                    onAttach={startAttaching}
-                    onUnattach={requestUnattachNote}
-                    onToggleHidden={toggleEntryHidden}
-                    onEdit={startEditing}
-                    onDelete={requestTimelineDelete}
-                    parentContextLabel={parentContextLabelsByEntryId.get(entry.id)}
-                    allowAttach={!(isManualEntry(entry) && (timelineRepliesByParentId[entry.sourceId]?.length ?? 0) > 0)}
-                    showConnector={false}
-                  />
-                )}
-                {isManualEntry(entry) && (
-                  <TimelineInlineAddEntryComposerRow
-                    parentEntry={entry}
-                    open={composerOpen}
-                    entryLinkTargets={journalLinkTargets}
-                    onCancel={() => setComposerParentEntry(null)}
-                    onSaved={handleComposerEntrySaved}
-                  />
-                )}
-                {isGeneratedBookEntry(entry) && generatedComposerTarget?.entry.id === entry.id && (
-                  <TimelineInlineGeneratedNoteComposerRow
-                    target={generatedComposerTarget}
-                    open={generatedComposerOpen}
-                    entryLinkTargets={journalLinkTargets}
-                    onCancel={() => setGeneratedComposerTarget(null)}
-                    onSaved={handleGeneratedNoteSaved}
-                  />
-                )}
+                <TimelineRow
+                  entry={entry}
+                  index={index}
+                  total={splitEntries.visible.length}
+                  busy={busyEntryId === entry.id}
+                  isHidden={isEntryHidden(entry)}
+                  attachedCount={attachedCountForEntry(entry)}
+                  onToggleSaved={(item) => void handleToggleSaved(item)}
+                  onReply={startReply}
+                  onAttach={startAttaching}
+                  onUnattach={requestUnattachNote}
+                  onToggleHidden={toggleEntryHidden}
+                  onEdit={startEditing}
+                  onDelete={requestTimelineDelete}
+                  parentContextLabel={parentContextLabelsByEntryId.get(entry.id)}
+                  allowAttach={!(isManualEntry(entry) && (timelineRepliesByParentId[entry.sourceId]?.length ?? 0) > 0)}
+                  showConnector={false}
+                />
                 {parentManualEntry && timelineReplies.map((reply) => (
                   <div
                     key={reply.id}
@@ -3160,27 +2803,17 @@ export default function JournalTimeline({
                       entryHighlightClassName(reply.sourceId),
                     )}
                   >
-                    {editingReplyEntry?.id === reply.id ? (
-                      <TimelineInlineEditReplyComposerRow
-                        entry={reply}
-                        generatedParentEntry={null}
-                        entryLinkTargets={journalLinkTargetsExcept(reply)}
-                        onCancel={() => setEditingReplyEntry(null)}
-                        onSaved={handleReplyEditSaved}
-                      />
-                    ) : (
-                      <TimelineReplyRow
-                        entry={reply}
-                        busy={busyEntryId === reply.id}
-                        isHidden={isEntryHidden(reply)}
-                        onToggleSaved={(item) => void handleToggleSaved(item)}
-                        onAttach={startAttaching}
-                        onUnattach={requestUnattachNote}
-                        onToggleHidden={toggleEntryHidden}
-                        onEdit={startEditing}
-                        onDelete={requestNoteDelete}
-                      />
-                    )}
+                    <TimelineReplyRow
+                      entry={reply}
+                      busy={busyEntryId === reply.id}
+                      isHidden={isEntryHidden(reply)}
+                      onToggleSaved={(item) => void handleToggleSaved(item)}
+                      onAttach={startAttaching}
+                      onUnattach={requestUnattachNote}
+                      onToggleHidden={toggleEntryHidden}
+                      onEdit={startEditing}
+                      onDelete={requestNoteDelete}
+                    />
                   </div>
                 ))}
                 {isGeneratedBookEntry(entry) && generatedAttachedNotes.map((note) => (
@@ -3193,27 +2826,17 @@ export default function JournalTimeline({
                       entryHighlightClassName(note.sourceId),
                     )}
                   >
-                    {editingReplyEntry?.id === note.id ? (
-                      <TimelineInlineEditReplyComposerRow
-                        entry={note}
-                        generatedParentEntry={entry}
-                        entryLinkTargets={journalLinkTargetsExcept(note)}
-                        onCancel={() => setEditingReplyEntry(null)}
-                        onSaved={handleReplyEditSaved}
-                      />
-                    ) : (
-                      <TimelineReplyRow
-                        entry={note}
-                        busy={busyEntryId === note.id}
-                        isHidden={isEntryHidden(note)}
-                        onToggleSaved={(item) => void handleToggleSaved(item)}
-                        onAttach={startAttaching}
-                        onUnattach={requestUnattachNote}
-                        onToggleHidden={toggleEntryHidden}
-                        onEdit={startEditing}
-                        onDelete={requestNoteDelete}
-                      />
-                    )}
+                    <TimelineReplyRow
+                      entry={note}
+                      busy={busyEntryId === note.id}
+                      isHidden={isEntryHidden(note)}
+                      onToggleSaved={(item) => void handleToggleSaved(item)}
+                      onAttach={startAttaching}
+                      onUnattach={requestUnattachNote}
+                      onToggleHidden={toggleEntryHidden}
+                      onEdit={startEditing}
+                      onDelete={requestNoteDelete}
+                    />
                   </div>
                 ))}
               </div>
@@ -3234,21 +2857,41 @@ export default function JournalTimeline({
             />
           )}
           {!inlineComposer?.open && (
-            <div className="flex h-28 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-              {entries.length === 0 ? emptyMessage : "All entries are hidden."}
+            <div className="flex min-h-28 items-center justify-center rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+              {matchesEntry || entries.length === 0 ? emptyMessage : "All entries are hidden."}
             </div>
           )}
         </div>
       )}
 
-      {splitEntries.hidden.length > 0 && (
+      {hiddenListEntries.length > 0 && (
         <div className="mt-4">
           <Button type="button" variant="outline" size="sm" onClick={() => setHiddenSectionOpen((open) => !open)}>
             {hiddenSectionOpen ? "Hide hidden entries" : "Show hidden entries"}
           </Button>
           {hiddenSectionOpen && (
             <div className="mt-3 space-y-4 rounded-lg border border-dashed p-3">
-              {splitEntries.hidden.map((entry, index) => (
+              {hiddenListEntries.map((entry, index) => layout === "list" && isManualEntry(entry) ? (
+                <ListJournalEntry
+                  key={entry.id}
+                  entry={entry}
+                  entityPreview={listView?.getEntityPreview?.(entry)}
+                  onRead={(trigger) => readEntry(entry, trigger)}
+                  busy={busyEntryId === entry.id}
+                  isHidden
+                  attachedCount={attachedCountForEntry(entry)}
+                  backlinks={backlinksByPublicId.get(getJournalEntryPublicId(entry) ?? "") ?? []}
+                  onToggleSaved={(item) => void handleToggleSaved(item)}
+                  onReply={startReply}
+                  onAttach={startAttaching}
+                  onUnattach={requestUnattachNote}
+                  onToggleHidden={toggleEntryHidden}
+                  onEdit={startEditing}
+                  onDelete={requestTimelineDelete}
+                  parentContextLabel={parentContextLabelsByEntryId.get(entry.id)}
+                  allowAttach={(timelineRepliesByParentId[entry.sourceId]?.length ?? 0) === 0}
+                />
+              ) : (
                 <TimelineRow
                   key={entry.id}
                   entry={entry}
@@ -3273,6 +2916,95 @@ export default function JournalTimeline({
         </div>
       )}
 
+      {composerParentEntry && (
+        <AddJournalEntryDialog open attachedNote focusContent
+          entity={getManualEntryDialogEntity(composerParentEntry)}
+          parentEntryId={composerParentEntry.sourceId}
+          entryLinkTargets={journalLinkTargets}
+          onOpenChange={(open) => { if (!open) setComposerParentEntry(null); }}
+          onCloseAutoFocus={restoreNoteFocus}
+          onSaved={(note) => handleComposerEntrySaved(composerParentEntry, note)}
+        />
+      )}
+
+      {generatedComposerTarget && (
+        <AddGeneratedNoteDialog
+          target={generatedComposerTarget}
+          entryLinkTargets={journalLinkTargets}
+          onClose={() => setGeneratedComposerTarget(null)}
+          onCloseAutoFocus={restoreNoteFocus}
+          onSaved={handleGeneratedNoteSaved}
+        />
+      )}
+
+      {editingEntry && (
+        <EditJournalEntryDialog
+          entry={editingEntry}
+          generatedParentEntry={editedSessionParent}
+          entryLinkTargets={journalLinkTargetsExcept(editingEntry)}
+          onClose={() => setEditingEntry(null)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const trigger = editTriggerRef.current?.isConnected
+              ? editTriggerRef.current
+              : visibleEntriesRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Entry actions"]');
+            trigger?.focus({ preventScroll: true });
+          }}
+          onSaved={handleEditingEntrySaved}
+        />
+      )}
+
+      <Dialog open={readerOpen} onOpenChange={setReaderOpen}>
+        <DialogContent
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            readerContentRef.current?.focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            readerTriggerRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          {readingEntry && (
+            <>
+              <DialogTitle className="sr-only">
+                {readingEntry.type === "passage" || readingEntry.type === "review" ? getJournalEntryTypeLabel(readingEntry) : "Journal entry"}
+              </DialogTitle>
+              <div
+                ref={readerContentRef}
+                tabIndex={-1}
+                className="min-h-0 overflow-y-auto overscroll-contain p-5 outline-none [overflow-wrap:anywhere]"
+                onClickCapture={(event) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  const href = event.target instanceof Element ? event.target.closest("a:not([data-journal-tag])")?.getAttribute("href") : null;
+                  if (href?.startsWith("/") && !href.startsWith("//")) setReaderOpen(false);
+                }}
+              >
+                <DialogDescription asChild>
+                  <time dateTime={entryDate(readingEntry)} className="mb-2 block pr-8 text-[11px] font-semibold tracking-widest uppercase">
+                    {formatJournalDate(entryDate(readingEntry))}
+                  </time>
+                </DialogDescription>
+                {isManualEntry(readingEntry) ? (
+                  <>
+                    <NotebookEntryContent entry={readingEntry} textClassName={readerTextClassName} />
+                    <NotebookEntryMeta entry={readingEntry} parentContextLabel={parentContextLabelsByEntryId.get(readingEntry.id)}
+                      onTagClick={() => setReaderOpen(false)} />
+                    <JournalEntryBacklinks backlinks={backlinksByPublicId.get(getJournalEntryPublicId(readingEntry) ?? "") ?? []} />
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <p className={cn("font-medium", readerTextClassName)}>{readingEntry.label}</p>
+                    <FormattedNoteContent markdown={readingText} className={readerTextClassName} />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={Boolean(attachingEntry)}
         onOpenChange={(open) => {
@@ -3283,10 +3015,10 @@ export default function JournalTimeline({
         }}
       >
         <DialogContent className="sm:max-w-lg">
-          <DialogTitle>Attach to entry</DialogTitle>
-          <DialogDescription>
-            Choose the entry this should become attached to.
-          </DialogDescription>
+          <DialogHeader>
+            <DialogTitle>Attach to entry</DialogTitle>
+            <DialogDescription>Choose the entry this should become attached to.</DialogDescription>
+          </DialogHeader>
           <div className="max-h-[22rem] space-y-2 overflow-y-auto pr-1">
             {availableAttachTargets.length === 0 ? (
               <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
@@ -3320,21 +3052,24 @@ export default function JournalTimeline({
       </Dialog>
 
       <Dialog open={Boolean(pendingRelationshipAction)} onOpenChange={(open) => !open && setPendingRelationshipAction(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogTitle>Unattach this note?</DialogTitle>
-          <DialogDescription>
-            This will remove the note from its parent entry and turn it into a normal journal entry.
-          </DialogDescription>
+        <DialogContent className="sm:max-w-md" onOpenAutoFocus={event => {
+          event.preventDefault();
+          cancelUnattach.current?.focus();
+        }}>
+          <DialogHeader>
+            <DialogTitle>Unattach this note?</DialogTitle>
+            <DialogDescription>This will remove the note from its parent entry and turn it into a normal journal entry.</DialogDescription>
+          </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setPendingRelationshipAction(null)}>
-              Cancel
-            </Button>
             <Button
               type="button"
               disabled={pendingRelationshipAction ? busyEntryId === pendingRelationshipAction.entry.id : false}
               onClick={() => void confirmPendingRelationshipAction()}
             >
               Unattach
+            </Button>
+            <Button ref={cancelUnattach} type="button" variant="outline" onClick={() => setPendingRelationshipAction(null)}>
+              Cancel
             </Button>
           </DialogFooter>
         </DialogContent>

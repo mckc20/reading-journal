@@ -1,3 +1,4 @@
+import { isJournalReviewTag } from "./journalTags";
 import type {
   AuthorJournalEntryRecord,
   Book,
@@ -7,6 +8,7 @@ import type {
   JournalEntryType,
   ReadingLog,
   SeriesJournalEntryRecord,
+  StandaloneJournalEntryRecord,
 } from "@/types";
 
 export interface BookJournalEntryRecordJournalEntry extends JournalEntry {
@@ -24,6 +26,12 @@ export interface SeriesJournalEntryRecordJournalEntry extends JournalEntry {
 export interface AuthorJournalEntryRecordJournalEntry extends JournalEntry {
   source: "author_note";
   authorJournalEntry: AuthorJournalEntryRecord;
+}
+
+export interface StandaloneJournalRecordEntry extends JournalEntry {
+  source: "standalone_note";
+  entityType: "Standalone";
+  standaloneJournalEntry: StandaloneJournalEntryRecord;
 }
 
 export type GeneratedBookJournalEventType = Extract<
@@ -57,22 +65,49 @@ export interface GeneratedBookJournalEntry extends JournalEntry {
   };
 }
 
-export type JournalTimelineEntry =
+export type ManualJournalTimelineEntry =
   | BookJournalEntryRecordJournalEntry
   | SeriesJournalEntryRecordJournalEntry
   | AuthorJournalEntryRecordJournalEntry
-  | GeneratedBookJournalEntry;
+  | StandaloneJournalRecordEntry;
+
+export type JournalTimelineEntry = ManualJournalTimelineEntry | GeneratedBookJournalEntry;
+
+export function getManualJournalEntryRecord(entry: ManualJournalTimelineEntry) {
+  if (entry.source === "book_note") return entry.bookJournalEntry;
+  if (entry.source === "series_note") return entry.seriesJournalEntry;
+  if (entry.source === "author_note") return entry.authorJournalEntry;
+  return entry.standaloneJournalEntry;
+}
 
 const BOOK_NOTE_LABEL_TO_JOURNAL_TYPE: Record<JournalEntryLabel, JournalEntryType> = {
   note: "thought",
   quote: "passage",
-  review: "thought",
+  review: "review",
 };
 
 export function bookJournalEntryLabelToJournalEntryType(
-  label: JournalEntryLabel,
+  label?: JournalEntryLabel | null,
+  tags?: string[] | null,
 ): JournalEntryType {
-  return BOOK_NOTE_LABEL_TO_JOURNAL_TYPE[label];
+  if (tags?.some(isJournalReviewTag)) return "review";
+  return BOOK_NOTE_LABEL_TO_JOURNAL_TYPE[label ?? "note"];
+}
+
+export function getJournalEntryTypeLabel(entry: JournalTimelineEntry): "Thought" | "Quote" | "Review" | "Automatic" {
+  if (entry.source === "generated_book_event") return "Automatic";
+  if (entry.type === "passage") return "Quote";
+  if (entry.type === "review") return "Review";
+  return "Thought";
+}
+
+export function formatJournalDate(value: string): string {
+  const dateValue = value.includes("T") ? value : `${value}T00:00:00`;
+  return new Date(dateValue).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export function bookJournalEntryToJournalEntry(note: BookJournalEntryRecord): BookJournalEntryRecordJournalEntry {
@@ -80,7 +115,7 @@ export function bookJournalEntryToJournalEntry(note: BookJournalEntryRecord): Bo
     id: `book-note:${note.id}`,
     entityType: "Book",
     entityId: note.book_id,
-    type: bookJournalEntryLabelToJournalEntryType(note.label),
+    type: bookJournalEntryLabelToJournalEntryType(note.label, note.tags),
     source: "book_note",
     sourceId: note.id,
     createdAt: note.entry_date ?? note.created_at,
@@ -120,7 +155,7 @@ export function seriesJournalEntryToJournalEntry(note: SeriesJournalEntryRecord)
     id: `series-note:${note.id}`,
     entityType: "Series",
     entityId: note.series_id,
-    type: bookJournalEntryLabelToJournalEntryType(note.label ?? "note"),
+    type: bookJournalEntryLabelToJournalEntryType(note.label, note.tags),
     source: "series_note",
     sourceId: note.id,
     createdAt: note.entry_date ?? note.created_at,
@@ -138,7 +173,7 @@ export function authorJournalEntryToJournalEntry(note: AuthorJournalEntryRecord)
     id: `author-note:${note.id}`,
     entityType: "Author",
     entityId: note.author_id,
-    type: bookJournalEntryLabelToJournalEntryType(note.label ?? "note"),
+    type: bookJournalEntryLabelToJournalEntryType(note.label, note.tags),
     source: "author_note",
     sourceId: note.id,
     createdAt: note.entry_date ?? note.created_at,
@@ -149,6 +184,20 @@ export function authorJournalEntryToJournalEntry(note: AuthorJournalEntryRecord)
 
 export function authorJournalToJournalEntries(journalEntries: AuthorJournalEntryRecord[]): AuthorJournalEntryRecordJournalEntry[] {
   return journalEntries.map(authorJournalEntryToJournalEntry);
+}
+
+export function standaloneJournalEntryToJournalEntry(note: StandaloneJournalEntryRecord): StandaloneJournalRecordEntry {
+  return {
+    id: `standalone-note:${note.id}`,
+    entityType: "Standalone",
+    entityId: note.id,
+    type: bookJournalEntryLabelToJournalEntryType(note.label, note.tags),
+    source: "standalone_note",
+    sourceId: note.id,
+    createdAt: note.entry_date ?? note.created_at,
+    updatedAt: note.updated_at,
+    standaloneJournalEntry: note,
+  };
 }
 
 function dateOnlyToTimestamp(value: string): string {
@@ -201,7 +250,10 @@ export function buildGeneratedBookJournalEntries(
 ): GeneratedBookJournalEntry[] {
   const entries: GeneratedBookJournalEntry[] = [];
   const sortedLogs = [...logs].sort((a, b) => a.logged_at.localeCompare(b.logged_at));
-  const uncompressedReadingLogIds = options.uncompressedReadingLogIds ?? new Set<string>();
+  const uncompressedReadingLogIds = new Set(options.uncompressedReadingLogIds);
+  for (const log of sortedLogs) {
+    if (log.kind === "progress_update" || log.kind === "session") uncompressedReadingLogIds.add(log.id);
+  }
   const sessionBarrierDateKeys = options.sessionBarrierDateKeys ?? new Set<string>();
   const sessionBarrierPages = options.sessionBarrierPages ?? new Set<number>();
 
@@ -335,6 +387,7 @@ export function buildGeneratedBookJournalEntries(
       (total, log) => total + Math.max(0, log.reading_time_minutes ?? 0),
       0,
     );
+    const isProgressUpdate = finalLog.kind === "progress_update";
     const sessionCount = groupedLogs.length;
     const dayCount = group.length;
     const isSingleSession = sessionCount === 1;
@@ -349,9 +402,10 @@ export function buildGeneratedBookJournalEntries(
         type: "reading_session",
         sourceId,
         createdAt: finalLog.logged_at,
-        label: sessionCount === 1 ? "Reading session" : "Reading sessions",
-        description:
-          totalReadingMinutes > 0
+        label: isProgressUpdate ? "Progress update" : sessionCount === 1 ? "Reading session" : "Reading sessions",
+        description: isProgressUpdate
+          ? `Reached page ${finalLog.current_page}${totalReadingMinutes > 0 ? ` · ${totalReadingMinutes} min` : ""}`
+          : totalReadingMinutes > 0
             ? `${sessionCount} ${sessionCount === 1 ? "session" : "sessions"} over ${dayCount} ${dayCount === 1 ? "day" : "days"} · ${totalReadingMinutes} min total`
             : `${sessionCount} ${sessionCount === 1 ? "session" : "sessions"} over ${dayCount} ${dayCount === 1 ? "day" : "days"}`,
         metadata: {
@@ -359,12 +413,12 @@ export function buildGeneratedBookJournalEntries(
           totalPages: book.total_pages,
           progressPercent: progressPercent ?? undefined,
           readingMinutes: totalReadingMinutes,
-          sessionCount,
+          sessionCount: isProgressUpdate ? undefined : sessionCount,
           sessions: groupedLogs.map((log) => ({
             id: log.id,
             loggedAt: log.logged_at,
             currentPage: log.current_page,
-            readingMinutes: log.reading_time_minutes,
+            readingMinutes: log.reading_time_minutes ?? undefined,
           })),
         },
       }),
@@ -377,7 +431,7 @@ export function buildGeneratedBookJournalEntries(
       currentPage: log.current_page,
       totalPages: book.total_pages,
       progressPercent: progressPercent ?? undefined,
-      readingMinutes: log.reading_time_minutes,
+      readingMinutes: log.reading_time_minutes ?? undefined,
     };
 
     if (progressPercent === null) return;
@@ -520,12 +574,9 @@ export function sortJournalEntries<T extends JournalEntry>(entries: T[]): T[] {
 }
 
 export function getJournalEntryTags(entry: JournalTimelineEntry): string[] {
-  if (entry.source === "book_note") return entry.bookJournalEntry.tags ?? [];
-  if (entry.source === "series_note") return entry.seriesJournalEntry.tags ?? [];
-  if (entry.source === "author_note") return entry.authorJournalEntry.tags ?? [];
-  return [];
+  return entry.source === "generated_book_event" ? [] : getManualJournalEntryRecord(entry).tags ?? [];
 }
 
 export function isThoughtJournalEntry(entry: JournalTimelineEntry): boolean {
-  return entry.type === "thought" || entry.type === "note" || entry.type === "review";
+  return entry.type === "thought" || entry.type === "note";
 }

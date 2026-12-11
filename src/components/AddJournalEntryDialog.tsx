@@ -11,21 +11,22 @@ import {
   SortableContext,
   arrayMove,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, Controller } from "react-hook-form";
-import { AlignJustify, ImagePlus, PlusCircle, Trash2, X } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ImagePlus, NotebookPen, PlusCircle, X } from "lucide-react";
+import { CreationDialogContent } from "@/components/redesign/CreationDialogContent";
+import { FormRadioOptions } from "@/components/redesign/FormRadioOptions";
+import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import SaveCancelBar from "@/components/SaveCancelBar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import InlineMarkdownEditor from "@/components/InlineMarkdownEditor";
+import { JournalEntryTargetPicker, type JournalEntryTarget } from "@/components/JournalEntryTargetPicker";
 import MarkdownEditor from "@/components/MarkdownEditor";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ReorderableListRow } from "@/components/ReorderableListRow";
 import { useAuth } from "@/context/AuthContext";
 import { useAuthorsContext } from "@/context/AuthorsContext";
 import { useBooksContext } from "@/context/BooksContext";
@@ -41,17 +42,20 @@ import {
   uploadJournalImage,
 } from "@/lib/journalMedia";
 import type { JournalLinkTarget } from "@/lib/journalLinks";
-import { isInternalJournalTag, normalizeJournalTags, visibleJournalTags } from "@/lib/journalTags";
+import { isInternalJournalTag, isJournalReviewTag, journalTagKey, normalizeJournalTags, visibleJournalTags } from "@/lib/journalTags";
+import { fetchJournalTagOptions } from "@/lib/journalTagManagement";
 import { createSeriesJournalEntryRecord, updateSeriesJournalEntryRecord } from "@/lib/seriesJournal";
+import { reassignJournalThread } from "@/lib/journalReassignment";
+import { saveStandaloneJournalEntry } from "@/lib/standaloneJournal";
 import { cn, getTodayLocalDate } from "@/lib/utils";
-import type { AuthorJournalEntryRecord, BookJournalEntryRecord, JournalEntryMediaItem, SeriesJournalEntryRecord } from "@/types";
+import type { JournalScopeType, JournalEntryLabel, JournalEntryMediaItem, ManualJournalEntryRecord } from "@/types";
 
 interface AddJournalEntryDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialBookId?: string;
-  entity?: { type: "Book"; id?: string } | { type: "Series"; id: string } | { type: "Author"; id: string };
-  initialEntry?: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord | null;
+  entity?: { type: JournalScopeType; id?: string };
+  initialEntry?: ManualJournalEntryRecord | null;
   parentEntryId?: string | null;
   initialPageStart?: string | number | null;
   initialNoteDate?: string | null;
@@ -60,14 +64,20 @@ interface AddJournalEntryDialogProps {
   systemTags?: string[];
   replaceSystemTagPrefixes?: string[];
   entryLinkTargets?: JournalLinkTarget[];
-  onSaved?: (note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
+  formIntro?: ReactNode;
+  focusContent?: boolean;
+  attachedNote?: boolean;
+  lockTarget?: boolean;
+  onSaved?: (note: ManualJournalEntryRecord) => void;
+  onSubmitSaved?: (note: ManualJournalEntryRecord) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 interface JournalEntryFormProps {
   active?: boolean;
   initialBookId?: string;
-  entity?: { type: "Book"; id?: string } | { type: "Series"; id: string } | { type: "Author"; id: string };
-  initialEntry?: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord | null;
+  entity?: AddJournalEntryDialogProps["entity"];
+  initialEntry?: ManualJournalEntryRecord | null;
   parentEntryId?: string | null;
   initialPageStart?: string | number | null;
   initialNoteDate?: string | null;
@@ -76,23 +86,36 @@ interface JournalEntryFormProps {
   systemTags?: string[];
   replaceSystemTagPrefixes?: string[];
   entryLinkTargets?: JournalLinkTarget[];
-  variant?: "dialog" | "inline";
+  variant?: "dialog" | "inline" | "creation-dialog";
   heading?: ReactNode;
+  formIntro?: ReactNode;
   hideEntitySelector?: boolean;
+  lockTarget?: boolean;
   footerStart?: ReactNode;
   autoFocus?: boolean;
   autoSave?: boolean;
-  onEditorBlur?: (note?: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord | null) => void;
+  onEditorBlur?: (note?: ManualJournalEntryRecord | null) => void;
   onCancel: () => void;
-  onSaved?: (note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
-  onSubmitSaved?: (note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord) => void;
+  onSaved?: (note: ManualJournalEntryRecord) => void;
+  onSubmitSaved?: (note: ManualJournalEntryRecord) => void;
 }
 
-type ManualJournalEntryType = "quote" | "thought";
+const entryTypeOptions = [
+  { value: "quote", label: "Quote" },
+  { value: "thought", label: "Thought" },
+  { value: "review", label: "Review" },
+] as const;
+type ManualJournalEntryType = typeof entryTypeOptions[number]["value"];
+
+function getSavedEntryTarget(entry: ManualJournalEntryRecord): JournalEntryTarget {
+  if ("book_id" in entry) return { type: "Book", id: entry.book_id };
+  if ("series_id" in entry) return { type: "Series", id: entry.series_id };
+  if ("author_id" in entry) return { type: "Author", id: entry.author_id };
+  return { type: "Standalone", id: "" };
+}
 
 interface FormValues {
-  bookId: string;
-  entityId: string;
+  target: JournalEntryTarget;
   entryType: ManualJournalEntryType;
   attribution: string;
   content: string;
@@ -107,6 +130,8 @@ type JournalEntryDraft = FormValues & {
 };
 
 type LegacyJournalEntryDraft = Partial<JournalEntryDraft> & {
+  bookId?: string;
+  entityId?: string;
   title?: string;
 };
 
@@ -114,6 +139,7 @@ const JOURNAL_ENTRY_DRAFT_PREFIX = "reading-journal:journal-entry-draft:v1";
 const JOURNAL_ENTRY_DRAFT_PREFIX_V2 = "reading-journal:journal-entry-draft:v2";
 const EMPTY_SYSTEM_TAGS: string[] = [];
 const EMPTY_SYSTEM_TAG_PREFIXES: string[] = [];
+const LEGACY_GLOBAL_TARGET: JournalEntryTarget = { type: "Book", id: "" };
 
 function hasDraftContent(values: FormValues): boolean {
   return Boolean(
@@ -125,7 +151,7 @@ function hasDraftContent(values: FormValues): boolean {
   );
 }
 
-function readJournalEntryDraft(key: string | null): FormValues | null {
+function readJournalEntryDraft(key: string | null, initialTarget: JournalEntryTarget): FormValues | null {
   if (!key || typeof window === "undefined") return null;
 
   try {
@@ -134,11 +160,14 @@ function readJournalEntryDraft(key: string | null): FormValues | null {
 
     const draft = JSON.parse(raw) as LegacyJournalEntryDraft;
     if (!draft || typeof draft !== "object") return null;
+    const target = draft.target;
+    const legacyId = initialTarget.type === "Book" ? draft.bookId : draft.entityId;
 
     return {
-      bookId: typeof draft.bookId === "string" ? draft.bookId : "",
-      entityId: typeof draft.entityId === "string" ? draft.entityId : "",
-      entryType: draft.entryType === "quote" ? "quote" : "thought",
+      target: target && typeof target.id === "string" && (target.type === "Book" || target.type === "Series" || target.type === "Author" || target.type === "Standalone")
+        ? target
+        : { ...initialTarget, id: typeof legacyId === "string" && legacyId ? legacyId : initialTarget.id },
+      entryType: draft.entryType === "quote" || draft.entryType === "review" ? draft.entryType : "thought",
       attribution:
         typeof draft.attribution === "string"
           ? draft.attribution
@@ -175,10 +204,10 @@ function writeJournalEntryDraft(key: string | null, values: FormValues, preserve
   }
 }
 
-function journalEntryDraftSource(entry: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord): string {
+function journalEntryDraftSource(entry: ManualJournalEntryRecord): string {
   if ("book_id" in entry) return "book";
   if ("series_id" in entry) return "series";
-  return "author";
+  return "author_id" in entry ? "author" : "standalone";
 }
 
 function removeJournalEntryDraft(key: string | null) {
@@ -204,67 +233,21 @@ function SortableJournalMediaRow({
   onCaptionSave: (item: JournalEntryMediaItem, caption: string) => void;
   onRemove: (item: JournalEntryMediaItem) => void;
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: item.id, disabled });
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const fileName = item.media_attachment.file_name;
 
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={cn(
-        "grid grid-cols-[2rem_7rem_minmax(0,1fr)] items-start gap-3 rounded-lg border bg-card p-2 shadow-sm transition-shadow",
-        isDragging && "relative z-10 shadow-lg",
-      )}
-    >
-      <button
-        type="button"
-        className="flex h-8 w-8 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:bg-muted active:cursor-grabbing"
-        aria-label={`Reorder ${item.media_attachment.file_name}`}
+    <ReorderableListRow id={item.id} title={fileName} disabled={disabled} onRemove={() => onRemove(item)}
+      thumbnail={<img src={item.thumbnailUrl ?? item.url} alt="" className="h-12 w-8 shrink-0 rounded-md object-cover" />}>
+      <Input
+        aria-label={`Caption for ${fileName}`}
+        value={item.caption ?? ""}
+        placeholder="Caption"
+        className="mt-1 h-8"
         disabled={disabled}
-        {...attributes}
-        {...listeners}
-      >
-        <AlignJustify className="h-4 w-4" />
-      </button>
-      <img
-        src={item.thumbnailUrl ?? item.url}
-        alt={item.caption?.trim() || item.media_attachment.file_name}
-        className="h-24 w-full rounded-md object-cover"
+        onChange={(event) => onCaptionDraftChange(item.id, event.target.value)}
+        onBlur={(event) => onCaptionSave(item, event.target.value)}
       />
-      <div className="min-w-0 space-y-2">
-        <Input
-          value={item.caption ?? ""}
-          placeholder="Caption"
-          className="h-9"
-          disabled={disabled}
-          onChange={(event) => onCaptionDraftChange(item.id, event.target.value)}
-          onBlur={(event) => onCaptionSave(item, event.target.value)}
-        />
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-destructive hover:text-destructive"
-            aria-label="Remove image"
-            disabled={disabled}
-            onClick={() => onRemove(item)}
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-    </div>
+    </ReorderableListRow>
   );
 }
 
@@ -280,10 +263,12 @@ export function JournalEntryForm({
   preferInitialPageAndDate = false,
   systemTags = EMPTY_SYSTEM_TAGS,
   replaceSystemTagPrefixes = EMPTY_SYSTEM_TAG_PREFIXES,
-  entryLinkTargets = [],
+  entryLinkTargets,
   variant = "dialog",
   heading,
+  formIntro,
   hideEntitySelector = false,
+  lockTarget = false,
   footerStart,
   autoFocus = false,
   autoSave = false,
@@ -296,29 +281,12 @@ export function JournalEntryForm({
   const { books } = useBooksContext();
   const { authors } = useAuthorsContext();
   const { series } = useSeries();
-  const entityType = entity?.type ?? (initialEntry && "series_id" in initialEntry ? "Series" : initialEntry && "author_id" in initialEntry ? "Author" : "Book");
-  const entityId =
-    entity?.id ??
-    (initialEntry && "series_id" in initialEntry
-      ? initialEntry.series_id
-      : initialEntry && "author_id" in initialEntry
-        ? initialEntry.author_id
-        : initialEntry && "book_id" in initialEntry
-          ? initialEntry.book_id
-          : initialBookId);
-  const supportsQuotes = true;
-  const sortedBooks = useMemo(
-    () => [...books].sort((a, b) => a.title.localeCompare(b.title)),
-    [books],
-  );
-  const sortedSeries = useMemo(
-    () => [...series].sort((a, b) => a.name.localeCompare(b.name)),
-    [series],
-  );
-  const sortedAuthors = useMemo(
-    () => [...authors].sort((a, b) => a.name.localeCompare(b.name)),
-    [authors],
-  );
+  const savedTarget = initialEntry ? getSavedEntryTarget(initialEntry) : undefined;
+  const initialTargetId = savedTarget?.id ?? entity?.id ?? initialBookId;
+  const initialTargetType = savedTarget?.type ?? (initialTargetId ? entity?.type ?? "Book" : "Standalone");
+  const initialTarget = useMemo(() => ({ type: initialTargetType, id: initialTargetId }), [initialTargetType, initialTargetId]);
+  const imagesId = useId();
+  const tagInputId = useId();
   const {
     register,
     control,
@@ -330,8 +298,7 @@ export function JournalEntryForm({
     setValue,
   } = useForm<FormValues>({
     defaultValues: {
-      bookId: initialBookId,
-      entityId: entityId ?? "",
+      target: initialTarget,
       entryType: "thought",
       attribution: "",
       content: "",
@@ -346,19 +313,42 @@ export function JournalEntryForm({
   const content = watch("content");
   const tags = watch("tags");
   const tagDraft = watch("tagDraft");
+  const displayedEntryType = tags.some(isJournalReviewTag) ? "review" : entryType;
+  const isReview = displayedEntryType === "review";
+  const [tagOptions, setTagOptions] = useState<string[]>([]);
+  const tagNeedle = journalTagKey(tagDraft);
+  const tagSuggestions = tagNeedle ? tagOptions.filter((tag) => {
+    const key = journalTagKey(tag);
+    return key.includes(tagNeedle) && !tags.some((selected) => journalTagKey(selected) === key);
+  }) : [];
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!active || !userId || isReview) return;
+    const controller = new AbortController();
+    setTagOptions([]);
+    void fetchJournalTagOptions(userId, controller.signal).then((options) => {
+      if (!controller.signal.aborted) setTagOptions(options);
+    });
+    return () => controller.abort();
+  }, [active, isReview, userId]);
   const formValues = watch();
   const formRef = useRef<HTMLFormElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const draftSaveReadyRef = useRef(false);
   const autosaveReadyRef = useRef(false);
   const autosaveSignatureRef = useRef("");
-  const [autosaveEntry, setAutosaveEntry] = useState<BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord | null>(initialEntry);
+  const [autosaveEntry, setAutosaveEntry] = useState<ManualJournalEntryRecord | null>(initialEntry);
   const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [autosaveError, setAutosaveError] = useState<string | null>(null);
   const [mediaItems, setMediaItems] = useState<JournalEntryMediaItem[]>(initialEntry?.media ?? []);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const isInline = variant === "inline";
+  const isCreationDialog = variant === "creation-dialog";
+  const persistedTarget = autosaveEntry ? getSavedEntryTarget(autosaveEntry) : savedTarget;
+  const targetLocked = Boolean(lockTarget || parentEntryId || autoSave || persistedTarget?.type === "Standalone");
+  const restrictedTarget = persistedTarget?.type === "Standalone" ? undefined : persistedTarget?.type;
   const mediaDragDisabled = uploadingImage || isSubmitting;
   const mediaSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -394,13 +384,13 @@ export function JournalEntryForm({
       JOURNAL_ENTRY_DRAFT_PREFIX_V2,
       user?.id ?? "anonymous",
       "create",
-      entityType,
-      entityId || initialBookId || "unselected",
+      initialTarget.type,
+      initialTarget.id || "unselected",
       parentEntryId || "root",
       hiddenSystemTags.join(",") || "manual",
       initialTagsKey || "untagged",
     ].join(":");
-  }, [entityId, entityType, hiddenSystemTags, initialBookId, initialEntry, initialTagsKey, parentEntryId, user?.id]);
+  }, [hiddenSystemTags, initialEntry, initialTarget, initialTagsKey, parentEntryId, user?.id]);
   const legacyDraftKey = useMemo(
     () => draftKey.replace(JOURNAL_ENTRY_DRAFT_PREFIX_V2, JOURNAL_ENTRY_DRAFT_PREFIX),
     [draftKey],
@@ -408,13 +398,11 @@ export function JournalEntryForm({
 
   useEffect(() => {
     if (!active) return;
-    const isBookEntry = initialEntry && "book_id" in initialEntry;
-    const isQuote = "label" in (initialEntry ?? {}) && initialEntry?.label === "quote";
+    const label = initialEntry?.label;
     const initialValues: FormValues = {
-      bookId: isBookEntry ? initialEntry.book_id : initialBookId,
-      entityId,
-      entryType: isQuote ? "quote" : "thought",
-      attribution: isQuote && initialEntry ? initialEntry.attribution ?? "" : "",
+      target: initialTarget,
+      entryType: label === "quote" || label === "review" ? label : "thought",
+      attribution: label === "quote" ? initialEntry?.attribution ?? "" : "",
       content: removeLegacyJournalMediaReferences(initialEntry?.content ?? ""),
       pageStart: preferInitialPageAndDate
         ? initialPageStart ? String(initialPageStart) : ""
@@ -425,7 +413,18 @@ export function JournalEntryForm({
       tagDraft: "",
       tags: initialEntry ? visibleJournalTags(initialEntry.tags) : normalizeJournalTags(initialTags),
     };
-    const savedDraft = readJournalEntryDraft(draftKey) ?? readJournalEntryDraft(legacyDraftKey);
+    let savedDraft = readJournalEntryDraft(draftKey, initialTarget) ?? readJournalEntryDraft(legacyDraftKey, initialTarget);
+    if (!savedDraft && !initialEntry && initialTarget.type === "Standalone" && !entity && !parentEntryId) {
+      const oldKey = draftKey.replace(":create:Standalone:unselected:", ":create:Book:unselected:");
+      const oldLegacyKey = oldKey.replace(JOURNAL_ENTRY_DRAFT_PREFIX_V2, JOURNAL_ENTRY_DRAFT_PREFIX);
+      const oldDraft = readJournalEntryDraft(oldKey, LEGACY_GLOBAL_TARGET) ?? readJournalEntryDraft(oldLegacyKey, LEGACY_GLOBAL_TARGET);
+      if (oldDraft) {
+        savedDraft = { ...oldDraft, target: oldDraft.target.id ? oldDraft.target : initialTarget };
+        writeJournalEntryDraft(draftKey, savedDraft, true);
+        removeJournalEntryDraft(oldKey);
+        removeJournalEntryDraft(oldLegacyKey);
+      }
+    }
     const draft = initialEntry && savedDraft?.content.trim() === "" && initialEntry.content.trim() !== ""
       ? null
       : savedDraft;
@@ -437,13 +436,21 @@ export function JournalEntryForm({
     setAutosaveError(null);
     setMediaItems(initialEntry?.media ?? []);
     setMediaError(null);
-    reset(draft ? { ...initialValues, ...draft } : initialValues);
+    reset(draft ? {
+      ...initialValues,
+      ...draft,
+      target: hideEntitySelector || lockTarget || parentEntryId || autoSave || (savedTarget && draft.target.type !== savedTarget.type)
+        ? initialTarget
+        : !savedTarget && !draft.target.id ? { type: "Standalone", id: "" } : draft.target,
+      pageStart: initialEntry && preferInitialPageAndDate ? initialValues.pageStart : draft.pageStart,
+      noteDate: initialEntry && preferInitialPageAndDate ? initialValues.noteDate : draft.noteDate,
+    } : initialValues);
     const timeoutId = window.setTimeout(() => {
       draftSaveReadyRef.current = true;
       autosaveReadyRef.current = true;
     }, 0);
     return () => window.clearTimeout(timeoutId);
-  }, [active, draftKey, entityId, initialBookId, initialEntryResetKey, initialNoteDate, initialPageStart, initialTagsKey, legacyDraftKey, preferInitialPageAndDate, reset]);
+  }, [active, autoSave, draftKey, hideEntitySelector, initialEntryResetKey, initialNoteDate, initialPageStart, initialTagsKey, initialTarget, legacyDraftKey, lockTarget, parentEntryId, preferInitialPageAndDate, reset]);
 
   useEffect(() => {
     if (!active || !draftSaveReadyRef.current || !draftKey) return;
@@ -455,8 +462,7 @@ export function JournalEntryForm({
     setMediaItems([]);
     setMediaError(null);
     reset({
-      bookId: initialBookId,
-      entityId,
+      target: initialTarget,
       entryType: "thought",
       attribution: "",
       content: "",
@@ -473,11 +479,18 @@ export function JournalEntryForm({
   }
 
   function setEntryType(value: ManualJournalEntryType) {
-    if (value === "quote" && !supportsQuotes) return;
+    if (value === displayedEntryType) return;
+    if (value !== "review") {
+      if (tags.some(isJournalReviewTag)) {
+        setValue("tags", tags.filter((tag) => !isJournalReviewTag(tag)), { shouldDirty: true });
+      }
+      if (isJournalReviewTag(tagDraft)) setValue("tagDraft", "", { shouldDirty: true });
+    }
     setValue("entryType", value, { shouldDirty: true });
   }
 
   function addTag(tag: string) {
+    if (!tag.trim()) return;
     const nextTags = normalizeJournalTags([...tags, tag]);
     setValue("tags", nextTags, { shouldDirty: true });
     setValue("tagDraft", "");
@@ -486,30 +499,42 @@ export function JournalEntryForm({
   function removeTag(tag: string) {
     setValue(
       "tags",
-      tags.filter((item) => item.toLocaleLowerCase() !== tag.toLocaleLowerCase()),
+      tags.filter((item) => journalTagKey(item) !== journalTagKey(tag)),
       { shouldDirty: true },
     );
   }
 
-  async function saveJournalEntry(values: FormValues, entryOverride: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord | null) {
+  async function saveJournalEntry(values: FormValues, entryOverride: ManualJournalEntryRecord | null, keepTarget = false) {
     if (!user) {
       setError("root", { message: "You must be signed in." });
       throw new Error("You must be signed in.");
     }
+    const original = entryOverride ? getSavedEntryTarget(entryOverride) : undefined;
+    const target = original && (targetLocked || keepTarget) ? original : values.target;
+    if (target.type !== "Standalone" && !target.id) throw new Error("Choose a linked item.");
+    if (original && target.type !== original.type) throw new Error("Choose an item of the original type.");
 
-    const normalizedTags = normalizeJournalTags([...values.tags, values.tagDraft, ...hiddenSystemTags]);
-    let note: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord;
+    const label: JournalEntryLabel = values.entryType === "thought" ? "note" : values.entryType;
+    const fields = {
+      label,
+      attribution: label === "quote" ? values.attribution || undefined : undefined,
+      content: removeLegacyJournalMediaReferences(values.content),
+      tags: normalizeJournalTags([...values.tags, values.tagDraft, ...hiddenSystemTags]),
+      pageStart: values.pageStart,
+      noteDate: values.noteDate,
+      isFavorite: entryOverride?.is_favorite,
+    };
+    let note: ManualJournalEntryRecord;
 
-    if (entityType === "Series") {
-      const selectedSeriesId = values.entityId || entityId;
-      const fields = {
-        label: values.entryType === "quote" ? ("quote" as const) : ("note" as const),
-        attribution: values.entryType === "quote" ? values.attribution || undefined : undefined,
-        content: removeLegacyJournalMediaReferences(values.content),
-        tags: normalizedTags,
-        pageStart: values.pageStart,
-        noteDate: values.noteDate,
-      };
+    if (entryOverride && original?.id !== target.id
+      && ("book_id" in entryOverride || "series_id" in entryOverride || "author_id" in entryOverride)) {
+      note = await reassignJournalThread(entryOverride, target.id, fields);
+    } else if (target.type === "Standalone") {
+      note = await saveStandaloneJournalEntry(
+        { ...fields, ...(entryOverride ? {} : { parentEntryId }) },
+        { id: entryOverride?.id, userId: user.id },
+      );
+    } else if (target.type === "Series") {
       note =
         entryOverride && "series_id" in entryOverride
           ? await updateSeriesJournalEntryRecord({
@@ -517,21 +542,12 @@ export function JournalEntryForm({
               ...fields,
             })
           : await createSeriesJournalEntryRecord({
-              seriesId: selectedSeriesId,
+              seriesId: target.id,
               userId: user.id,
               parentEntryId,
               ...fields,
             });
-    } else if (entityType === "Author") {
-      const selectedAuthorId = values.entityId || entityId;
-      const fields = {
-        label: values.entryType === "quote" ? ("quote" as const) : ("note" as const),
-        attribution: values.entryType === "quote" ? values.attribution || undefined : undefined,
-        content: removeLegacyJournalMediaReferences(values.content),
-        tags: normalizedTags,
-        pageStart: values.pageStart,
-        noteDate: values.noteDate,
-      };
+    } else if (target.type === "Author") {
       note =
         entryOverride && "author_id" in entryOverride
           ? await updateAuthorJournalEntryRecord({
@@ -539,25 +555,20 @@ export function JournalEntryForm({
               ...fields,
             })
           : await createAuthorJournalEntryRecord({
-              authorId: selectedAuthorId,
+              authorId: target.id,
               userId: user.id,
               parentEntryId,
               ...fields,
             });
     } else {
-      const fields = {
-        label: values.entryType === "quote" ? ("quote" as const) : ("note" as const),
-        content: removeLegacyJournalMediaReferences(values.content),
-        attribution: values.entryType === "quote" ? values.attribution || undefined : undefined,
-        tags: normalizedTags,
-        pageStart: values.pageStart,
-        noteDate: values.noteDate,
-      };
       note =
         entryOverride && "book_id" in entryOverride
-          ? await updateBookJournalEntryRecord({ noteId: entryOverride.id, ...fields })
+          ? await updateBookJournalEntryRecord({
+              noteId: entryOverride.id,
+              ...fields,
+            })
           : await createBookJournalEntryRecord({
-              bookId: values.bookId,
+              bookId: target.id,
               userId: user.id,
               parentEntryId,
               ...fields,
@@ -569,6 +580,7 @@ export function JournalEntryForm({
   }
 
   async function onSubmit(values: FormValues) {
+    if (uploadingImage) return;
     try {
       const note = await saveJournalEntry(values, autosaveEntry ?? initialEntry);
       const noteWithMedia = { ...note, media: mediaItems };
@@ -588,14 +600,11 @@ export function JournalEntryForm({
       setAutosaveStatus("idle");
       return;
     }
-    if (entityType === "Book" && !(formValues.bookId || entityId || initialBookId)) return;
-    if ((entityType === "Series" || entityType === "Author") && !(formValues.entityId || entityId)) return;
+    if (formValues.target.type !== "Standalone" && !formValues.target.id) return;
 
     const signature = JSON.stringify({
       ...formValues,
       tags: normalizeJournalTags([...formValues.tags, formValues.tagDraft, ...hiddenSystemTags]),
-      entityType,
-      entityId,
       autosaveEntryId: autosaveEntry?.id ?? initialEntry?.id ?? null,
     });
     if (signature === autosaveSignatureRef.current) return;
@@ -608,8 +617,6 @@ export function JournalEntryForm({
           autosaveSignatureRef.current = JSON.stringify({
             ...formValues,
             tags: normalizeJournalTags([...formValues.tags, formValues.tagDraft, ...hiddenSystemTags]),
-            entityType,
-            entityId,
             autosaveEntryId: note.id,
           });
           setAutosaveStatus("saved");
@@ -623,7 +630,7 @@ export function JournalEntryForm({
     }, 850);
 
     return () => window.clearTimeout(timeoutId);
-  }, [active, autoSave, autosaveEntry, content, draftKey, entityId, entityType, formValues, hiddenSystemTags, initialBookId, initialEntry, onSaved]);
+  }, [active, autoSave, autosaveEntry, content, draftKey, formValues, hiddenSystemTags, initialEntry, onSaved]);
 
   function handleInlineEditorBlur() {
     if (autoSave && formRef.current?.contains(document.activeElement)) {
@@ -665,8 +672,6 @@ export function JournalEntryForm({
         autosaveSignatureRef.current = JSON.stringify({
           ...formValues,
           tags: normalizeJournalTags([...formValues.tags, formValues.tagDraft, ...hiddenSystemTags]),
-          entityType,
-          entityId,
           autosaveEntryId: note.id,
         });
         setAutosaveStatus("saved");
@@ -682,7 +687,7 @@ export function JournalEntryForm({
 
   function updateSavedEntryMedia(
     nextMedia: JournalEntryMediaItem[],
-    entryOverride?: BookJournalEntryRecord | SeriesJournalEntryRecord | AuthorJournalEntryRecord | null,
+    entryOverride?: ManualJournalEntryRecord | null,
   ) {
     const currentEntry = entryOverride ?? autosaveEntry ?? initialEntry;
     if (!currentEntry) return;
@@ -708,7 +713,7 @@ export function JournalEntryForm({
     setMediaError(null);
 
     try {
-      const note = await saveJournalEntry(formValues, autosaveEntry ?? initialEntry);
+      const note = await saveJournalEntry(formValues, autosaveEntry ?? initialEntry, true);
       setAutosaveEntry(note);
       onSaved?.(note);
 
@@ -803,14 +808,15 @@ export function JournalEntryForm({
   }
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit(onSubmit)}>
-      <div className={cn(isInline ? "border-y border-border/60 bg-background" : "rounded-lg border-0")}>
+    <form ref={formRef} onSubmit={handleSubmit(onSubmit)} className={isCreationDialog ? "rj-book-form" : undefined}>
+      <div className={isCreationDialog ? "rj-book-form" : isInline ? "border-y border-border/60 bg-background" : "rounded-lg border-0"}>
             {heading && (
               <div className="border-b border-border/60 px-4 py-3">
                 <h3 className="text-sm font-medium">{heading}</h3>
               </div>
             )}
-            <div className={cn("p-4", isInline && "p-3")}>
+            <div className={isCreationDialog ? "rj-book-form-scroll" : isInline ? "p-3" : "p-4"}>
+              {formIntro}
               <Label htmlFor="note-content" className="sr-only">
                 Note content
               </Label>
@@ -818,7 +824,7 @@ export function JournalEntryForm({
                 <InlineMarkdownEditor
                   id="note-content"
                   value={content}
-                  placeholder={entryType === "quote" ? "Write the quote..." : "Start writing..."}
+                  placeholder={displayedEntryType === "quote" ? "Write the quote..." : "Start writing..."}
                   minHeightClassName="min-h-32"
                   autoFocus={autoFocus}
                   entryLinkTargets={entryLinkTargets}
@@ -829,8 +835,7 @@ export function JournalEntryForm({
                 <MarkdownEditor
                   id="note-content"
                   value={content}
-                  placeholder={entryType === "quote" ? "Write the quote..." : "Start writing..."}
-                  minHeightClassName="min-h-56"
+                  placeholder={displayedEntryType === "quote" ? "Write the quote..." : "Start writing..."}
                   media={mediaItems}
                   entryLinkTargets={entryLinkTargets}
                   onChange={(nextContent) => setValue("content", nextContent, { shouldDirty: true, shouldValidate: true })}
@@ -838,9 +843,103 @@ export function JournalEntryForm({
               )}
               {errors.content && <p className="mt-1 text-xs text-destructive">{errors.content.message}</p>}
 
-              <div className="mt-4 space-y-3 border-t border-border/60 pt-4">
+              <section className="mt-5 border-t border-border/60 pt-4" aria-label="Entry details">
+                <div className="space-y-4">
+                  {!hideEntitySelector && (
+                    <Controller
+                      name="target"
+                      control={control}
+                      rules={{ validate: (target) => (target.type === "Standalone" || Boolean(target.id)) || "Choose a linked item." }}
+                      render={({ field }) => (
+                        <JournalEntryTargetPicker books={books} series={series} authors={authors}
+                          restrictTo={restrictedTarget}
+                          disabled={targetLocked || uploadingImage || isSubmitting}
+                          value={field.value} onChange={field.onChange} searchRef={field.ref} error={errors.target?.message} />
+                      )}
+                    />
+                  )}
+
+                  <div className="rj-form-options-box">
+                    <FormRadioOptions compact legend="Entry type" value={displayedEntryType} options={entryTypeOptions} onChange={setEntryType} />
+
+                    {entryType === "quote" && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="note-attribution" className="text-xs">
+                          Attribution
+                        </Label>
+                        <Input id="note-attribution" {...register("attribution")} placeholder="Speaker, character, or source" />
+                      </div>
+                    )}
+
+                    <div className={cn("grid gap-4", !isReview && "sm:grid-cols-2")}>
+                      {!isReview && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="note-page-start" className="text-xs">Page</Label>
+                          <Input
+                            id="note-page-start"
+                            type="number"
+                            min={1}
+                            step={1}
+                            inputMode="numeric"
+                            {...register("pageStart")}
+                            placeholder="42"
+                          />
+                        </div>
+                      )}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="note-date" className="text-xs">
+                          Date
+                        </Label>
+                        <Input id="note-date" type="date" {...register("noteDate")} />
+                      </div>
+                    </div>
+
+                    {!isReview && (
+                      <div className="space-y-2">
+                        <Label htmlFor={tagInputId} className="text-xs">Tags</Label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {tags.map((tag) => (
+                            <span key={tag} className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium">
+                              {tag}
+                              <button type="button" aria-label={`Remove ${tag}`} onClick={() => removeTag(tag)}>
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                          <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1">
+                            <button type="button" aria-label="Add tag" disabled={!tagDraft.trim()}
+                              className="shrink-0 rounded-full p-1 text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+                              onClick={() => addTag(tagDraft)}>
+                              <PlusCircle className="size-4" aria-hidden="true" />
+                            </button>
+                            <Input
+                              {...register("tagDraft")}
+                              id={tagInputId}
+                              list={tagSuggestions.length ? `${tagInputId}-options` : undefined}
+                              autoComplete="off"
+                              placeholder="Add tag"
+                              className="h-6 w-24 border-0 bg-transparent p-0 text-base shadow-none focus-visible:ring-0 md:text-xs"
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                                  event.preventDefault();
+                                  addTag(event.currentTarget.value);
+                                }
+                              }}
+                            />
+                          </div>
+                        </div>
+                        <datalist id={`${tagInputId}-options`}>
+                          {tagSuggestions.map((tag) => <option key={tag} value={tag} />)}
+                        </datalist>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              <section className="mt-5 space-y-3 border-t border-border/60 pt-4" aria-labelledby={imagesId}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <Label className="text-xs">Images</Label>
+                  <h3 id={imagesId} className="text-sm font-medium">Images</h3>
                   <div className="flex items-center gap-2">
                     <input
                       ref={imageInputRef}
@@ -854,7 +953,7 @@ export function JournalEntryForm({
                       variant="outline"
                       size="sm"
                       className="h-8 gap-2"
-                      disabled={uploadingImage || !content.trim()}
+                      disabled={uploadingImage || isSubmitting || !content.trim()}
                       onClick={() => imageInputRef.current?.click()}
                     >
                       <ImagePlus className="h-4 w-4" aria-hidden="true" />
@@ -866,7 +965,7 @@ export function JournalEntryForm({
                 {mediaItems.length > 0 && (
                   <DndContext sensors={mediaSensors} collisionDetection={closestCenter} onDragEnd={(event) => void handleMediaDragEnd(event)}>
                     <SortableContext items={sortJournalMedia(mediaItems).map((item) => item.id)} strategy={verticalListSortingStrategy}>
-                      <div className="space-y-2">
+                      <ul className="space-y-2" aria-label="Added images">
                         {sortJournalMedia(mediaItems).map((item) => (
                           <SortableJournalMediaRow
                             key={item.id}
@@ -877,208 +976,12 @@ export function JournalEntryForm({
                             onRemove={(mediaItem) => void removeMediaItem(mediaItem)}
                           />
                         ))}
-                      </div>
+                      </ul>
                     </SortableContext>
                   </DndContext>
                 )}
                 {mediaError && <p className="text-xs text-destructive">{mediaError}</p>}
-              </div>
-
-              <details className="group mt-5 border-t border-border/60 pt-4" open={isInline || (!hideEntitySelector && !entityId)}>
-                <summary
-                  className={cn(
-                    "list-none text-sm font-medium text-muted-foreground transition-colors",
-                    isInline ? "pointer-events-none cursor-default" : "cursor-pointer hover:text-foreground",
-                  )}
-                  onClick={(event) => {
-                    if (isInline) event.preventDefault();
-                  }}
-                >
-                  Details
-                </summary>
-
-                <div className="mt-4 space-y-4">
-                  {entityType === "Book" && !hideEntitySelector && (
-                    <div>
-                      <Label htmlFor="note-book">Book *</Label>
-                      <Controller
-                        name="bookId"
-                        control={control}
-                        rules={{ required: "Choose a book." }}
-                        render={({ field }) => (
-                          <Select
-                            value={field.value || "__none__"}
-                            onValueChange={(value) => field.onChange(value === "__none__" ? "" : value)}
-                          >
-                            <SelectTrigger id="note-book" className="mt-2">
-                              <SelectValue placeholder="Choose a book" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__none__">Choose a book</SelectItem>
-                              {sortedBooks.map((book) => (
-                                <SelectItem key={book.id} value={book.id}>
-                                  {book.title}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-                      />
-                      {errors.bookId && <p className="mt-1 text-xs text-destructive">{errors.bookId.message}</p>}
-                    </div>
-                  )}
-                  {entityType === "Series" && !hideEntitySelector && (
-                    <div>
-                      <Label htmlFor="note-series">Series *</Label>
-                      <Controller
-                        name="entityId"
-                        control={control}
-                        rules={{ required: "Choose a series." }}
-                        render={({ field }) => (
-                          <Select
-                            value={field.value || "__none__"}
-                            onValueChange={(value) => field.onChange(value === "__none__" ? "" : value)}
-                          >
-                            <SelectTrigger id="note-series" className="mt-2">
-                              <SelectValue placeholder="Choose a series" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__none__">Choose a series</SelectItem>
-                              {sortedSeries.map((item) => (
-                                <SelectItem key={item.id} value={item.id}>
-                                  {item.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-                      />
-                      {errors.entityId && <p className="mt-1 text-xs text-destructive">{errors.entityId.message}</p>}
-                    </div>
-                  )}
-                  {entityType === "Author" && !hideEntitySelector && (
-                    <div>
-                      <Label htmlFor="note-author">Author *</Label>
-                      <Controller
-                        name="entityId"
-                        control={control}
-                        rules={{ required: "Choose an author." }}
-                        render={({ field }) => (
-                          <Select
-                            value={field.value || "__none__"}
-                            onValueChange={(value) => field.onChange(value === "__none__" ? "" : value)}
-                          >
-                            <SelectTrigger id="note-author" className="mt-2">
-                              <SelectValue placeholder="Choose an author" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__none__">Choose an author</SelectItem>
-                              {sortedAuthors.map((item) => (
-                                <SelectItem key={item.id} value={item.id}>
-                                  {item.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-                      />
-                      {errors.entityId && <p className="mt-1 text-xs text-destructive">{errors.entityId.message}</p>}
-                    </div>
-                  )}
-
-                  <div>
-                    <Label className="text-xs">Entry type</Label>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {supportsQuotes && (
-                        <button
-                          type="button"
-                          onClick={() => setEntryType("quote")}
-                          className={cn(
-                            "rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
-                            entryType === "quote"
-                              ? "border-primary/40 bg-primary/10 text-primary"
-                              : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:text-primary",
-                          )}
-                        >
-                          Quote
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setEntryType("thought")}
-                        className={cn(
-                          "rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
-                          entryType === "thought"
-                            ? "border-primary/40 bg-primary/10 text-primary"
-                            : "border-border bg-background text-muted-foreground hover:border-primary/30 hover:text-primary",
-                        )}
-                      >
-                        Thought
-                      </button>
-                    </div>
-                  </div>
-
-                  {entryType === "quote" && (
-                    <div className="space-y-1.5">
-                      <Label htmlFor="note-attribution" className="text-xs">
-                        Attribution
-                      </Label>
-                      <Input id="note-attribution" {...register("attribution")} placeholder="Speaker, character, or source" />
-                    </div>
-                  )}
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="note-page-start" className="text-xs">
-                        Page
-                      </Label>
-                      <Input
-                        id="note-page-start"
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        {...register("pageStart")}
-                        placeholder="42"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="note-date" className="text-xs">
-                        Date
-                      </Label>
-                      <Input id="note-date" type="date" {...register("noteDate")} />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="text-xs">Tags</Label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {tags.map((tag) => (
-                        <span key={tag} className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium">
-                          {tag}
-                          <button type="button" aria-label={`Remove ${tag}`} onClick={() => removeTag(tag)}>
-                            <X className="h-3 w-3" />
-                          </button>
-                        </span>
-                      ))}
-                      <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1">
-                        <PlusCircle className="h-4 w-4 text-primary" aria-hidden />
-                        <Input
-                          {...register("tagDraft")}
-                          placeholder="Add tag"
-                          className="h-6 w-24 border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0"
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              event.preventDefault();
-                              addTag(tagDraft);
-                            }
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </details>
+              </section>
             </div>
 
             {errors.root && <p className="px-4 pb-3 text-sm text-destructive">{errors.root.message}</p>}
@@ -1107,10 +1010,10 @@ export function JournalEntryForm({
               </div>
             ) : (
               <SaveCancelBar
-                mode={isInline ? "page" : "dialog"}
+                mode={isCreationDialog ? "creation-dialog" : isInline ? "page" : "dialog"}
                 onCancel={handleCancel}
                 saving={isSubmitting}
-                saveDisabled={!content.trim()}
+                saveDisabled={uploadingImage || !content.trim()}
                 saveLabel="Save"
                 savingLabel="Saving..."
               >
@@ -1135,8 +1038,14 @@ export default function AddJournalEntryDialog({
   preferInitialPageAndDate = false,
   systemTags = [],
   replaceSystemTagPrefixes = [],
-  entryLinkTargets = [],
+  entryLinkTargets,
+  formIntro,
+  focusContent = false,
+  attachedNote = false,
+  lockTarget = false,
   onSaved,
+  onSubmitSaved,
+  onCloseAutoFocus,
 }: AddJournalEntryDialogProps) {
   function handleOpenChange(nextOpen: boolean) {
     onOpenChange(nextOpen);
@@ -1144,17 +1053,35 @@ export default function AddJournalEntryDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto gap-0 p-0 sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle className="sr-only">Add journal entry</DialogTitle>
-        </DialogHeader>
-
+      <CreationDialogContent
+        className={cn("rj-add-entry-dialog", attachedNote && "rj-add-note-dialog")}
+        title={initialEntry ? "Edit journal entry" : attachedNote ? "Add note" : "Add journal entry"}
+        description={initialEntry ? "Update this entry in your journal." : attachedNote
+          ? "Write a note attached to this journal entry."
+          : "Write a thought, quote, or review in your journal."}
+        fitVisualViewport={attachedNote}
+        showDescriptionInfo={Boolean(initialEntry)}
+        icon={NotebookPen}
+        onOpenAutoFocus={focusContent ? (event) => {
+          const content = event.target instanceof HTMLElement
+            ? event.target.querySelector<HTMLTextAreaElement>("textarea#note-content")
+            : null;
+          if (!content) return;
+          event.preventDefault();
+          content.focus();
+          content.setSelectionRange(content.value.length, content.value.length);
+        } : undefined}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <JournalEntryForm
           active={open}
+          variant="creation-dialog"
           initialBookId={initialBookId}
           entity={entity}
           initialEntry={initialEntry}
           parentEntryId={parentEntryId}
+          hideEntitySelector={attachedNote}
+          lockTarget={lockTarget}
           initialPageStart={initialPageStart}
           initialNoteDate={initialNoteDate}
           initialTags={initialTags}
@@ -1162,16 +1089,17 @@ export default function AddJournalEntryDialog({
           systemTags={systemTags}
           replaceSystemTagPrefixes={replaceSystemTagPrefixes}
           entryLinkTargets={entryLinkTargets}
+          formIntro={formIntro}
           onCancel={() => onOpenChange(false)}
           onSaved={(note) => {
             onSaved?.(note);
           }}
           onSubmitSaved={(note) => {
-            onSaved?.(note);
             onOpenChange(false);
+            onSubmitSaved?.(note);
           }}
         />
-      </DialogContent>
+      </CreationDialogContent>
     </Dialog>
   );
 }

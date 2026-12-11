@@ -24,14 +24,15 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { AppHeading, HeadingDescription } from "@/components/design";
+import { AppHeading } from "@/components/design";
+import { HeadingInfo } from "@/components/ui/heading-info";
 import SetPasswordDialog from "@/components/SetPasswordDialog";
 import SaveCancelBar from "@/components/SaveCancelBar";
+import { SlidingIndicator } from "@/components/ui/sliding-indicator";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -54,6 +55,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth, useProfile, useTheme, useUserSettings } from "@/context";
+import { colorThemes, isDarkOnlyColorTheme, type ColorTheme } from "@/lib/colorThemes";
 import { useGenresContext } from "@/context/GenresContext";
 import { getErrorMessage } from "@/lib/profiles";
 import { flattenGenreTree, isGenreRoot } from "@/lib/genres";
@@ -101,7 +103,7 @@ type SettingsTab =
   | "profile"
   | "appearance"
   | "reading"
-  | "discover"
+  | "recommendations"
   | "genres"
   | "notifications"
   | "privacy"
@@ -118,6 +120,7 @@ type ProfileSettingsForm = {
 type SelectOption<TValue extends string> = {
   value: TValue;
   label: string;
+  swatch?: ColorTheme;
 };
 
 const APP_VERSION = "0.0.0";
@@ -131,7 +134,7 @@ const settingsTabs: Array<{
   { value: "profile", label: "Profile", icon: UserRound },
   { value: "appearance", label: "Appearance", icon: Monitor },
   { value: "reading", label: "Reading", icon: BookOpen },
-  { value: "discover", label: "Discover", icon: Compass },
+  { value: "recommendations", label: "Recommendations", icon: Compass },
   { value: "genres", label: "Genres", icon: ListTree },
   { value: "notifications", label: "Notifications", icon: Bell },
   { value: "privacy", label: "Privacy", icon: Lock },
@@ -141,6 +144,7 @@ const settingsTabs: Array<{
 ];
 
 const legacyTabRedirects: Record<string, SettingsTab> = {
+  discover: "recommendations",
   notification: "notifications",
 };
 
@@ -149,6 +153,8 @@ const themeOptions = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] satisfies Array<SelectOption<AppearanceSettingsValues["theme"]>>;
+
+const colorThemeOptions = colorThemes.map(({ value, label }) => ({ value, label, swatch: value }));
 
 const accentColorOptions = [
   { value: "default", label: "Default" },
@@ -301,9 +307,9 @@ function SettingsSection({
               <Icon className="h-4 w-4" aria-hidden="true" />
             </div>
           )}
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-1">
             <CardTitle>{title}</CardTitle>
-            {description && <CardDescription>{description}</CardDescription>}
+            {description && <HeadingInfo label={`More information about ${title}`}>{description}</HeadingInfo>}
           </div>
         </div>
       </CardHeader>
@@ -341,20 +347,32 @@ function SelectSetting<TValue extends string>({
   options,
   onChange,
   disabled,
+  label,
+  swatchMode = "light",
 }: {
   value: TValue;
   options: Array<SelectOption<TValue>>;
   onChange: (value: TValue) => void;
   disabled?: boolean;
+  label?: string;
+  swatchMode?: "light" | "dark";
 }) {
   return (
     <Select value={value} onValueChange={(nextValue) => onChange(nextValue as TValue)} disabled={disabled}>
-      <SelectTrigger className="w-full sm:w-52">
+      <SelectTrigger className="w-full sm:w-52" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
+            {option.swatch && (
+              <span
+                aria-hidden="true"
+                className="inline-block size-3 shrink-0 rounded-full border border-current bg-[var(--palette-primary,#98536f)]"
+                data-color-theme={option.swatch}
+                data-color-mode={isDarkOnlyColorTheme(option.swatch) ? "dark" : swatchMode}
+              />
+            )}
             {option.label}
           </SelectItem>
         ))}
@@ -611,14 +629,18 @@ function ProfileSettings() {
 }
 
 function AppearanceSettings() {
-  const { setTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
   const { settings, loading, saving, error, saveSettingsSection } = useUserSettings();
   const appearance = settings?.appearance ?? DEFAULT_APPEARANCE_SETTINGS;
   const disabled = loading || saving;
+  const darkOnly = isDarkOnlyColorTheme(appearance.color_theme);
 
   async function saveAppearance(update: Partial<AppearanceSettingsValues>) {
-    if (update.theme) setTheme(update.theme);
-    await saveSettingsSection("appearance", update);
+    try {
+      await saveSettingsSection("appearance", update);
+    } catch {
+      // The settings provider restores the saved appearance and exposes the error.
+    }
   }
 
   return (
@@ -630,11 +652,22 @@ function AppearanceSettings() {
       <div className="space-y-4">
         {error && <p className="text-sm text-destructive">{error}</p>}
         <SettingsRows>
-          <SettingRow title="Theme">
+          <SettingRow title="Color theme">
             <SelectSetting
-              value={appearance.theme}
-              options={themeOptions}
+              label="Color theme"
+              value={appearance.color_theme}
+              options={colorThemeOptions}
+              swatchMode={resolvedTheme}
               disabled={disabled}
+              onChange={(color_theme) => void saveAppearance({ color_theme })}
+            />
+          </SettingRow>
+          <SettingRow title="Mode">
+            <SelectSetting
+              label="Mode"
+              value={darkOnly ? "dark" : appearance.theme}
+              options={darkOnly ? [{ value: "dark", label: "Dark only" }] : themeOptions}
+              disabled={disabled || darkOnly}
               onChange={(theme) => void saveAppearance({ theme })}
             />
           </SettingRow>
@@ -1035,17 +1068,15 @@ function NotificationSettings() {
   );
 }
 
-function DiscoverSettings() {
+function RecommendationsSettings() {
   const { settings, loading, saving, error, saveSettingsSection } = useUserSettings();
   const discover = settings?.discover ?? DEFAULT_DISCOVER_SETTINGS;
   const disabled = loading || saving;
   const [intervalInput, setIntervalInput] = useState(String(discover.reload_interval_number));
-  const [countInput, setCountInput] = useState(String(discover.recommendation_count));
 
   useEffect(() => {
     setIntervalInput(String(discover.reload_interval_number));
-    setCountInput(String(discover.recommendation_count));
-  }, [discover.reload_interval_number, discover.recommendation_count]);
+  }, [discover.reload_interval_number]);
 
   function intervalMaximum(unit: RecommendationIntervalUnit) {
     return unit === "day" ? 30 : unit === "week" ? 4 : 1;
@@ -1060,18 +1091,12 @@ function DiscoverSettings() {
     });
   }
 
-  async function saveCount() {
-    const value = Math.max(3, Math.min(12, Math.round(Number(countInput) || 6)));
-    setCountInput(String(value));
-    await saveSettingsSection("discover", { recommendation_count: value });
-  }
-
   return (
-    <SettingsSection title="Discover" description="Control recommendation updates and feedback." icon={Compass}>
+    <SettingsSection title="Recommendations" description="Choose when Home recommendations refresh." icon={Compass}>
       <div className="space-y-4">
         {error && <p className="text-sm text-destructive">{error}</p>}
         <SettingsRows>
-          <SettingRow title="Reload interval" description="Refresh recommendations when you open Discover after this amount of time.">
+          <SettingRow title="Reload interval" description="Refresh recommendations when you open Home after this amount of time.">
             <div className="flex items-center gap-2">
               <Input
                 aria-label="Reload interval number"
@@ -1097,31 +1122,6 @@ function DiscoverSettings() {
                 </SelectContent>
               </Select>
             </div>
-          </SettingRow>
-          <SettingRow
-            title="Hide disliked"
-            description="When on, a thumbs-down removes that book from the page and fills its place with another suggestion when available. When off, it stays marked so you can undo the feedback."
-          >
-            <ToggleSetting
-              checked={discover.hide_disliked_recommendations}
-              disabled={disabled}
-              onChange={(hide_disliked_recommendations) =>
-                void saveSettingsSection("discover", { hide_disliked_recommendations })
-              }
-            />
-          </SettingRow>
-          <SettingRow title="Recommendations at once" description="Choose how many books to show when Discover loads.">
-            <Input
-              aria-label="Number of recommendations"
-              type="number"
-              min={3}
-              max={12}
-              className="w-20"
-              value={countInput}
-              disabled={disabled}
-              onChange={(event) => setCountInput(event.target.value)}
-              onBlur={() => void saveCount()}
-            />
           </SettingRow>
         </SettingsRows>
       </div>
@@ -1288,10 +1288,7 @@ function ApiKeysSettings() {
       <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create API key</DialogTitle>
-            <DialogDescription>
-              Give this key a recognizable name, such as “Phone shortcut” or “Desktop script”.
-            </DialogDescription>
+            <DialogTitle info="Give this key a recognizable name, such as “Phone shortcut” or “Desktop script”.">Create API key</DialogTitle>
           </DialogHeader>
           <form className="space-y-4" onSubmit={submitCreateKey}>
             <div className="space-y-2">
@@ -1319,7 +1316,7 @@ function ApiKeysSettings() {
       </Dialog>
 
       <Dialog open={Boolean(createdKey)} onOpenChange={handleCreatedKeyOpenChange}>
-        <DialogContent showCloseButton={false}>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Copy your API key now</DialogTitle>
             <DialogDescription>
@@ -1689,7 +1686,7 @@ function SettingsTabContent({ tab }: { tab: SettingsTab }) {
   const { loading: profileLoading } = useProfile();
   const waiting = tab === "profile"
     ? profileLoading
-    : settingsLoading && ["appearance", "reading", "discover", "notifications", "privacy"].includes(tab);
+    : settingsLoading && ["appearance", "reading", "recommendations", "notifications", "privacy"].includes(tab);
   if (waiting) {
     const section = settingsTabs.find((item) => item.value === tab)!;
     return (
@@ -1701,7 +1698,7 @@ function SettingsTabContent({ tab }: { tab: SettingsTab }) {
   if (tab === "profile") return <ProfileSettings />;
   if (tab === "appearance") return <AppearanceSettings />;
   if (tab === "reading") return <ReadingSettings />;
-  if (tab === "discover") return <DiscoverSettings />;
+  if (tab === "recommendations") return <RecommendationsSettings />;
   if (tab === "genres") return <GenreSettings />;
   if (tab === "notifications") return <NotificationSettings />;
   if (tab === "privacy") return <PrivacySettings />;
@@ -1716,7 +1713,8 @@ function SettingsTabs({ activeTab }: { activeTab: SettingsTab }) {
       className="-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6 md:mx-0 md:px-0"
       aria-label="Settings sections"
     >
-      <div className="flex min-w-max gap-1 rounded-lg bg-muted p-1 md:min-w-0">
+      <div className="rj-tab-track rj-settings-tabs flex min-w-max gap-1 rounded-lg bg-muted p-1 md:min-w-0">
+        <SlidingIndicator />
         {settingsTabs.map(({ value, label, icon: Icon }) => {
           const active = value === activeTab;
 
@@ -1724,13 +1722,10 @@ function SettingsTabs({ activeTab }: { activeTab: SettingsTab }) {
             <Button
               key={value}
               type="button"
-              variant={active ? "secondary" : "ghost"}
+              variant="ghost"
               size="sm"
               asChild
-              className={cn(
-                "flex-1 justify-center",
-                active && "bg-background shadow-sm hover:bg-background",
-              )}
+              className="flex-1 justify-center"
             >
               <Link to={`/settings/${value}`} aria-current={active ? "page" : undefined}>
                 <Icon className="h-4 w-4" aria-hidden="true" />
@@ -1760,14 +1755,11 @@ export default function Settings() {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <AppHeading level={1} as="h1">Settings</AppHeading>
+          <AppHeading level={1} as="h1" info="Manage your profile, app preferences, reading defaults, notifications, privacy, and account.">Settings</AppHeading>
           <Button asChild variant="outline" size="sm">
             <Link to="/help"><CircleHelp aria-hidden="true" />Help</Link>
           </Button>
         </div>
-        <HeadingDescription className="max-w-2xl">
-          Manage your profile, app preferences, reading defaults, notifications, privacy, and account.
-        </HeadingDescription>
       </div>
 
       <SettingsTabs activeTab={activeTab} />

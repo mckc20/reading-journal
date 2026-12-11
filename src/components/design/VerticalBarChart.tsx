@@ -1,6 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { AppHeading } from "@/components/design/Typography";
+import { ChartReferenceLegend, ChartReferenceLine } from "@/components/design/ChartReferenceLine";
 import ChartTooltip from "@/components/design/ChartTooltip";
+import { useChartEntrance } from "@/hooks/useChartEntrance";
 import { cn } from "@/lib/utils";
 
 export interface ChartDatum {
@@ -22,6 +24,7 @@ interface VerticalBarChartProps {
   showAllXLabels?: boolean;
   yAxisClassName?: string;
   showEmptySeries?: boolean;
+  referenceLine?: { value: number; label: string };
 }
 
 export default function VerticalBarChart({
@@ -34,10 +37,13 @@ export default function VerticalBarChart({
   showAllXLabels = false,
   yAxisClassName = "grid-cols-[3rem_1fr]",
   showEmptySeries = false,
+  referenceLine,
 }: VerticalBarChartProps) {
+  const motion = useChartEntrance<HTMLDivElement>();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const maxValue = Math.max(...data.map((point) => point.value), 0);
   const yAxisMax = maxValue > 0 ? maxValue : showEmptySeries ? 2 : 1;
+  const showReferenceLine = referenceLine && referenceLine.value >= 0 && referenceLine.value <= yAxisMax;
   const yTicks = [yAxisMax, yAxisMax / 2, 0];
   const chartHeight = 176;
   const getBarHeight = (value: number) =>
@@ -61,10 +67,10 @@ export default function VerticalBarChart({
   );
 
   return (
-    <div className="rounded-lg bg-muted/20 p-4">
+    <div {...motion} className="rj-chart-surface">
       {(title || action) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {title ? <AppHeading level={4}>{title}</AppHeading> : <span />}
+          {title ? <AppHeading level={4} className="italic">{title}</AppHeading> : <span />}
           {action}
         </div>
       )}
@@ -88,6 +94,7 @@ export default function VerticalBarChart({
                     <div className="border-t border-border/50" />
                     <div className="border-t border-border/70" />
                   </div>
+                  {showReferenceLine && <ChartReferenceLine value={referenceLine.value} max={yAxisMax} />}
 
                   {activePoint && activePointIndex >= 0 && (
                     <ChartTooltip
@@ -100,7 +107,7 @@ export default function VerticalBarChart({
                   )}
 
                   <div className="relative grid h-full w-full items-end" style={gridStyle}>
-                    {data.map((point) => {
+                    {data.map((point, index) => {
                       const barHeight = getBarHeight(point.value);
                       const highlighted = point.key === highlightKey;
 
@@ -117,10 +124,10 @@ export default function VerticalBarChart({
                         >
                           <div
                             className={cn(
-                              "w-[70%] max-w-8 rounded-t-sm transition-colors group-hover:bg-primary",
+                              "rj-chart-bar w-[70%] max-w-8 rounded-t-sm transition-colors group-hover:bg-primary",
                               highlighted ? "bg-rating" : "bg-primary/85",
                             )}
-                            style={{ height: `${barHeight}px` }}
+                            style={{ height: `${barHeight}px`, animationDelay: `${index / data.length * 150}ms` }}
                           />
                         </button>
                       );
@@ -149,6 +156,7 @@ export default function VerticalBarChart({
               </div>
             </div>
           </div>
+          {showReferenceLine && <ChartReferenceLegend label={referenceLine.label} />}
         </div>
       )}
     </div>

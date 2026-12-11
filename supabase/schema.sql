@@ -242,7 +242,27 @@ CREATE TABLE IF NOT EXISTS author_journal (
   CHECK (parent_entry_id IS NULL OR parent_entry_id <> id)
 );
 
-CREATE OR REPLACE FUNCTION generate_journal_entry_public_id()
+CREATE TABLE IF NOT EXISTS public.standalone_journal (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  public_id  text NOT NULL UNIQUE DEFAULT lower(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
+  user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  parent_entry_id uuid,
+  label      text NOT NULL DEFAULT 'note' CHECK (label IN ('quote','review','note')),
+  attribution text,
+  content    text NOT NULL CHECK (length(btrim(content)) > 0),
+  tags       text[],
+  page_start integer CHECK (page_start IS NULL OR page_start > 0),
+  is_favorite boolean NOT NULL DEFAULT false,
+  entry_date  date NOT NULL DEFAULT CURRENT_DATE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT standalone_journal_owner_entry_key UNIQUE (user_id, id),
+  CONSTRAINT standalone_journal_parent_owner_fkey FOREIGN KEY (user_id, parent_entry_id)
+    REFERENCES public.standalone_journal(user_id, id) ON DELETE CASCADE,
+  CHECK (parent_entry_id IS NULL OR parent_entry_id <> id)
+);
+
+CREATE OR REPLACE FUNCTION public.generate_journal_entry_public_id()
 RETURNS text
 LANGUAGE plpgsql
 SET search_path = public
@@ -252,9 +272,10 @@ DECLARE
 BEGIN
   LOOP
     candidate := lower(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
-    EXIT WHEN NOT EXISTS (SELECT 1 FROM book_journal WHERE public_id = candidate)
-      AND NOT EXISTS (SELECT 1 FROM series_journal WHERE public_id = candidate)
-      AND NOT EXISTS (SELECT 1 FROM author_journal WHERE public_id = candidate);
+    EXIT WHEN NOT EXISTS (SELECT 1 FROM public.book_journal WHERE public_id = candidate)
+      AND NOT EXISTS (SELECT 1 FROM public.series_journal WHERE public_id = candidate)
+      AND NOT EXISTS (SELECT 1 FROM public.author_journal WHERE public_id = candidate)
+      AND NOT EXISTS (SELECT 1 FROM public.standalone_journal WHERE public_id = candidate);
   END LOOP;
 
   RETURN candidate;
@@ -265,30 +286,34 @@ ALTER TABLE book_journal ALTER COLUMN public_id SET DEFAULT generate_journal_ent
 ALTER TABLE series_journal ALTER COLUMN public_id SET DEFAULT generate_journal_entry_public_id();
 ALTER TABLE author_journal ALTER COLUMN public_id SET DEFAULT generate_journal_entry_public_id();
 
-CREATE OR REPLACE FUNCTION ensure_journal_entry_public_id()
+CREATE OR REPLACE FUNCTION public.ensure_journal_entry_public_id()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
   IF NEW.public_id IS NULL OR btrim(NEW.public_id) = '' THEN
-    NEW.public_id := generate_journal_entry_public_id();
+    NEW.public_id := public.generate_journal_entry_public_id();
   END IF;
 
   NEW.public_id := btrim(NEW.public_id);
 
   IF EXISTS (
-    SELECT 1 FROM book_journal
+    SELECT 1 FROM public.book_journal
     WHERE public_id = NEW.public_id
       AND (TG_TABLE_NAME <> 'book_journal' OR id <> NEW.id)
   ) OR EXISTS (
-    SELECT 1 FROM series_journal
+    SELECT 1 FROM public.series_journal
     WHERE public_id = NEW.public_id
       AND (TG_TABLE_NAME <> 'series_journal' OR id <> NEW.id)
   ) OR EXISTS (
-    SELECT 1 FROM author_journal
+    SELECT 1 FROM public.author_journal
     WHERE public_id = NEW.public_id
       AND (TG_TABLE_NAME <> 'author_journal' OR id <> NEW.id)
+  ) OR EXISTS (
+    SELECT 1 FROM public.standalone_journal
+    WHERE public_id = NEW.public_id
+      AND (TG_TABLE_NAME <> 'standalone_journal' OR id <> NEW.id)
   ) THEN
     RAISE unique_violation USING MESSAGE = 'journal entry public_id must be unique';
   END IF;
@@ -319,9 +344,9 @@ CREATE TRIGGER author_journal_ensure_public_id
 CREATE TABLE IF NOT EXISTS journal_entry_visibility (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  entity_type text NOT NULL CHECK (entity_type IN ('Book','Series','Author')),
+  entity_type text NOT NULL CHECK (entity_type IN ('Book','Series','Author','Standalone')),
   entity_id   uuid NOT NULL,
-  source      text NOT NULL CHECK (source IN ('book_note','series_note','author_note','generated_book_event')),
+  source      text NOT NULL CHECK (source IN ('book_note','series_note','author_note','standalone_note','generated_book_event')),
   source_id   text NOT NULL,
   hidden_at   timestamptz NOT NULL DEFAULT now(),
   created_at  timestamptz NOT NULL DEFAULT now(),
@@ -346,7 +371,7 @@ CREATE TABLE IF NOT EXISTS media_attachments (
 
 CREATE TABLE IF NOT EXISTS journal_entry_media (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  journal_entry_source text NOT NULL CHECK (journal_entry_source IN ('book_note', 'series_note', 'author_note')),
+  journal_entry_source text NOT NULL CHECK (journal_entry_source IN ('book_note', 'series_note', 'author_note', 'standalone_note')),
   journal_entry_id    uuid NOT NULL,
   media_attachment_id uuid NOT NULL REFERENCES media_attachments(id) ON DELETE CASCADE,
   position            integer NOT NULL DEFAULT 1 CHECK (position >= 0),
@@ -568,24 +593,25 @@ CREATE TRIGGER author_journal_delete_media_links
   FOR EACH ROW
   EXECUTE FUNCTION delete_journal_entry_media_links('author_note');
 
-CREATE OR REPLACE FUNCTION inherit_book_journal_reply_fields()
+CREATE OR REPLACE FUNCTION public.inherit_book_journal_reply_fields()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 DECLARE
-  parent_record book_journal%ROWTYPE;
+  parent_record public.book_journal%ROWTYPE;
 BEGIN
   IF NEW.parent_entry_id IS NULL THEN
     RETURN NEW;
   END IF;
 
   SELECT * INTO parent_record
-  FROM book_journal
-  WHERE id = NEW.parent_entry_id;
+  FROM public.book_journal
+  WHERE id = NEW.parent_entry_id
+  FOR SHARE;
 
-  IF NOT FOUND THEN
-    RETURN NEW;
+  IF NOT FOUND OR parent_record.user_id <> NEW.user_id THEN
+    RAISE EXCEPTION 'Journal parent is unavailable.' USING ERRCODE = '42501';
   END IF;
 
   NEW.user_id := parent_record.user_id;
@@ -594,24 +620,25 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION inherit_series_journal_reply_fields()
+CREATE OR REPLACE FUNCTION public.inherit_series_journal_reply_fields()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 DECLARE
-  parent_record series_journal%ROWTYPE;
+  parent_record public.series_journal%ROWTYPE;
 BEGIN
   IF NEW.parent_entry_id IS NULL THEN
     RETURN NEW;
   END IF;
 
   SELECT * INTO parent_record
-  FROM series_journal
-  WHERE id = NEW.parent_entry_id;
+  FROM public.series_journal
+  WHERE id = NEW.parent_entry_id
+  FOR SHARE;
 
-  IF NOT FOUND THEN
-    RETURN NEW;
+  IF NOT FOUND OR parent_record.user_id <> NEW.user_id THEN
+    RAISE EXCEPTION 'Journal parent is unavailable.' USING ERRCODE = '42501';
   END IF;
 
   NEW.user_id := parent_record.user_id;
@@ -620,24 +647,25 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION inherit_author_journal_reply_fields()
+CREATE OR REPLACE FUNCTION public.inherit_author_journal_reply_fields()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
 AS $$
 DECLARE
-  parent_record author_journal%ROWTYPE;
+  parent_record public.author_journal%ROWTYPE;
 BEGIN
   IF NEW.parent_entry_id IS NULL THEN
     RETURN NEW;
   END IF;
 
   SELECT * INTO parent_record
-  FROM author_journal
-  WHERE id = NEW.parent_entry_id;
+  FROM public.author_journal
+  WHERE id = NEW.parent_entry_id
+  FOR SHARE;
 
-  IF NOT FOUND THEN
-    RETURN NEW;
+  IF NOT FOUND OR parent_record.user_id <> NEW.user_id THEN
+    RAISE EXCEPTION 'Journal parent is unavailable.' USING ERRCODE = '42501';
   END IF;
 
   NEW.user_id := parent_record.user_id;
@@ -1590,7 +1618,7 @@ CREATE POLICY "journal_entry_visibility: owner delete"
   ON journal_entry_visibility FOR DELETE
   USING (auth.uid() = user_id);
 
-CREATE OR REPLACE FUNCTION user_owns_journal_entry(
+CREATE OR REPLACE FUNCTION public.user_owns_journal_entry(
   entry_source text,
   entry_id uuid,
   owner_id uuid
@@ -1602,15 +1630,19 @@ SET search_path = public
 AS $$
   SELECT CASE entry_source
     WHEN 'book_note' THEN EXISTS (
-      SELECT 1 FROM book_journal
+      SELECT 1 FROM public.book_journal
       WHERE id = entry_id AND user_id = owner_id
     )
     WHEN 'series_note' THEN EXISTS (
-      SELECT 1 FROM series_journal
+      SELECT 1 FROM public.series_journal
       WHERE id = entry_id AND user_id = owner_id
     )
     WHEN 'author_note' THEN EXISTS (
-      SELECT 1 FROM author_journal
+      SELECT 1 FROM public.author_journal
+      WHERE id = entry_id AND user_id = owner_id
+    )
+    WHEN 'standalone_note' THEN EXISTS (
+      SELECT 1 FROM public.standalone_journal
       WHERE id = entry_id AND user_id = owner_id
     )
     ELSE false
@@ -2252,3 +2284,940 @@ GRANT SELECT ON public.wrap_up_reports TO authenticated;
 GRANT SELECT, INSERT ON public.wrap_up_reports TO service_role;
 CREATE POLICY "wrap_up_reports: owner select" ON public.wrap_up_reports
   FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+-- Private custom collections
+CREATE TABLE public.collections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (name = regexp_replace(name, '^\s+|\s+$', '', 'g') AND char_length(name) BETWEEN 1 AND 80),
+  description text CHECK (char_length(description) <= 500)
+);
+
+CREATE UNIQUE INDEX collections_owner_name_idx ON public.collections (user_id, lower(name));
+
+CREATE TABLE public.collection_books (
+  collection_id uuid NOT NULL REFERENCES public.collections(id) ON DELETE CASCADE,
+  book_id uuid NOT NULL REFERENCES public.books(id) ON DELETE CASCADE,
+  PRIMARY KEY (collection_id, book_id)
+);
+
+CREATE INDEX collection_books_book_id_idx ON public.collection_books (book_id);
+
+ALTER TABLE public.collections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.collection_books ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.collections, public.collection_books FROM anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.collections TO authenticated;
+GRANT UPDATE (name, description) ON public.collections TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.collection_books TO authenticated;
+
+CREATE POLICY collections_owner ON public.collections
+  FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+
+CREATE POLICY collection_books_owner ON public.collection_books
+  FOR ALL TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.collections c WHERE c.id = collection_books.collection_id AND c.user_id = (SELECT auth.uid()))
+    AND EXISTS (SELECT 1 FROM public.books b WHERE b.id = collection_books.book_id AND b.user_id = (SELECT auth.uid()))
+  )
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.collections c WHERE c.id = collection_books.collection_id AND c.user_id = (SELECT auth.uid()))
+    AND EXISTS (SELECT 1 FROM public.books b WHERE b.id = collection_books.book_id AND b.user_id = (SELECT auth.uid()))
+  );
+
+-- Custom collection book order
+ALTER TABLE public.collection_books
+  ADD COLUMN position integer CHECK (position > 0),
+  ADD COLUMN added_at timestamptz NOT NULL DEFAULT now();
+
+GRANT UPDATE (position) ON public.collection_books TO authenticated;
+
+-- Apply membership changes and the draft order in one transaction under the caller's RLS policies.
+CREATE FUNCTION public.save_collection_books(
+  target_collection uuid, ordered_books uuid[], added_books uuid[], removed_books uuid[]
+) RETURNS void
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM 1 FROM public.collections WHERE id = target_collection FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Collection unavailable' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.collection_books
+  WHERE collection_id = target_collection AND book_id = ANY(removed_books);
+
+  INSERT INTO public.collection_books (collection_id, book_id)
+  SELECT target_collection, id FROM unnest(added_books) AS ids(id)
+  ON CONFLICT (collection_id, book_id) DO NOTHING;
+
+  UPDATE public.collection_books AS membership
+  SET position = ordered.position
+  FROM unnest(ordered_books) WITH ORDINALITY AS ordered(book_id, position)
+  WHERE membership.collection_id = target_collection AND membership.book_id = ordered.book_id
+    AND membership.position IS DISTINCT FROM ordered.position;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_collection_books(uuid, uuid[], uuid[], uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_collection_books(uuid, uuid[], uuid[], uuid[]) TO authenticated;
+
+CREATE TABLE public.collection_series (
+  collection_id uuid NOT NULL REFERENCES public.collections(id) ON DELETE CASCADE,
+  series_id uuid NOT NULL REFERENCES public.series(id) ON DELETE CASCADE,
+  PRIMARY KEY (collection_id, series_id)
+);
+
+CREATE INDEX collection_series_series_id_idx ON public.collection_series (series_id);
+
+ALTER TABLE public.collection_series ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.collection_series FROM anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.collection_series TO authenticated;
+
+CREATE POLICY collection_series_owner ON public.collection_series
+  FOR ALL TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.collections c WHERE c.id = collection_series.collection_id AND c.user_id = (SELECT auth.uid()))
+    AND EXISTS (SELECT 1 FROM public.series s WHERE s.id = collection_series.series_id AND s.user_id = (SELECT auth.uid()))
+  )
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.collections c WHERE c.id = collection_series.collection_id AND c.user_id = (SELECT auth.uid()))
+    AND EXISTS (SELECT 1 FROM public.series s WHERE s.id = collection_series.series_id AND s.user_id = (SELECT auth.uid()))
+  );
+
+-- Reuse the book save and its collection lock so both kinds of membership commit together.
+CREATE FUNCTION public.save_collection_contents(
+  target_collection uuid, ordered_books uuid[], added_books uuid[], removed_books uuid[],
+  added_series uuid[], removed_series uuid[]
+) RETURNS void
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM public.save_collection_books(target_collection, ordered_books, added_books, removed_books);
+
+  DELETE FROM public.collection_series
+  WHERE collection_id = target_collection AND series_id = ANY(removed_series);
+
+  INSERT INTO public.collection_series (collection_id, series_id)
+  SELECT target_collection, id FROM unnest(added_series) AS ids(id)
+  ON CONFLICT (collection_id, series_id) DO NOTHING;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_collection_contents(uuid, uuid[], uuid[], uuid[], uuid[], uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_collection_contents(uuid, uuid[], uuid[], uuid[], uuid[], uuid[]) TO authenticated;
+
+ALTER TABLE public.collection_series
+  ADD COLUMN position integer CHECK (position > 0);
+
+GRANT UPDATE (position) ON public.collection_series TO authenticated;
+
+CREATE FUNCTION public.save_ordered_collection_contents(
+  target_collection uuid, ordered_items jsonb, added_books uuid[], removed_books uuid[],
+  added_series uuid[], removed_series uuid[]
+) RETURNS void
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  -- Apply membership changes under the existing collection lock, then assign a shared order.
+  PERFORM public.save_collection_contents(target_collection, ARRAY[]::uuid[], added_books, removed_books, added_series, removed_series);
+
+  UPDATE public.collection_books AS membership
+  SET position = ordered.position
+  FROM jsonb_array_elements(ordered_items) WITH ORDINALITY AS ordered(item, position)
+  WHERE membership.collection_id = target_collection AND ordered.item->>'kind' = 'book'
+    AND membership.book_id = (ordered.item->>'id')::uuid AND membership.position IS DISTINCT FROM ordered.position;
+
+  UPDATE public.collection_series AS membership
+  SET position = ordered.position
+  FROM jsonb_array_elements(ordered_items) WITH ORDINALITY AS ordered(item, position)
+  WHERE membership.collection_id = target_collection AND ordered.item->>'kind' = 'series'
+    AND membership.series_id = (ordered.item->>'id')::uuid AND membership.position IS DISTINCT FROM ordered.position;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_ordered_collection_contents(uuid, jsonb, uuid[], uuid[], uuid[], uuid[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_ordered_collection_contents(uuid, jsonb, uuid[], uuid[], uuid[], uuid[]) TO authenticated;
+
+-- Daily progress updates and explicit reading sessions
+ALTER TABLE public.reading_logs
+  ADD COLUMN kind text NOT NULL DEFAULT 'legacy',
+  ADD COLUMN starting_page integer,
+  ADD COLUMN local_day date,
+  ADD COLUMN time_zone text,
+  ADD COLUMN window_started_at timestamptz,
+  ADD COLUMN session_started_at timestamptz,
+  ADD CONSTRAINT reading_logs_activity_check CHECK (
+    (kind = 'legacy' AND (starting_page IS NULL OR starting_page >= 0) AND local_day IS NULL AND time_zone IS NULL
+      AND window_started_at IS NULL AND session_started_at IS NULL)
+    OR (
+      starting_page IS NOT NULL AND starting_page >= 0 AND current_page > starting_page
+      AND local_day IS NOT NULL AND time_zone IS NOT NULL
+      AND (
+        (kind = 'progress_update' AND window_started_at IS NOT NULL
+          AND window_started_at <= logged_at AND session_started_at IS NULL)
+        OR (kind = 'session' AND window_started_at IS NULL AND session_started_at IS NOT NULL
+          AND session_started_at < logged_at AND reading_time_minutes IS NOT NULL
+          AND reading_time_minutes > 0
+          AND extract(epoch FROM logged_at - session_started_at) = reading_time_minutes * 60::bigint)
+      )
+    )
+  );
+
+CREATE INDEX reading_logs_activity_day_idx
+  ON public.reading_logs (book_id, user_id, local_day, logged_at, id) WHERE kind <> 'legacy';
+
+-- Keep the log's owner and the linked book's owner in agreement for direct writes.
+DROP POLICY "reading_logs: owner insert" ON public.reading_logs;
+DROP POLICY "reading_logs: owner update" ON public.reading_logs;
+CREATE POLICY "reading_logs: owner insert" ON public.reading_logs FOR INSERT WITH CHECK (
+  auth.uid() = user_id AND EXISTS (SELECT 1 FROM public.books WHERE id = book_id AND user_id = auth.uid())
+);
+CREATE POLICY "reading_logs: owner update" ON public.reading_logs FOR UPDATE USING (auth.uid() = user_id)
+  WITH CHECK (
+    auth.uid() = user_id AND EXISTS (SELECT 1 FROM public.books WHERE id = book_id AND user_id = auth.uid())
+  );
+
+CREATE FUNCTION public.save_reading_activity(
+  target_book uuid, log_id uuid, activity_kind text, expected_page integer, target_page integer,
+  minutes integer, activity_at timestamptz, session_start timestamptz, reader_zone text
+) RETURNS public.reading_logs
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  owner_id uuid := auth.uid();
+  book public.books%ROWTYPE;
+  entry public.reading_logs%ROWTYPE;
+  following_update public.reading_logs%ROWTYPE;
+  now_at timestamptz;
+  end_at timestamptz;
+  day_key date;
+  midnight_at timestamptz;
+  previous_update_at timestamptz;
+  duration_minutes integer;
+  base_page integer;
+BEGIN
+  SELECT * INTO book FROM public.books
+  WHERE id = target_book AND user_id = owner_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Book unavailable.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Check for a committed retry before validating against the now-updated book.
+  SELECT * INTO entry FROM public.reading_logs
+  WHERE id = log_id AND book_id = target_book AND user_id = owner_id;
+  IF FOUND THEN
+    RETURN entry;
+  END IF;
+
+  base_page := coalesce(book.current_page, 0);
+  IF base_page IS DISTINCT FROM expected_page OR book.status <> 'Reading' THEN
+    RAISE EXCEPTION 'The book changed. Review its current position before saving.' USING ERRCODE = 'PT409';
+  END IF;
+  IF book.total_pages IS NULL THEN
+    RAISE EXCEPTION 'Set the total pages to track progress.' USING ERRCODE = '22023';
+  END IF;
+  IF log_id IS NULL OR target_page IS NULL OR target_page <= base_page OR target_page > book.total_pages THEN
+    RAISE EXCEPTION 'Choose a page within the remaining pages of the book.' USING ERRCODE = '22023';
+  END IF;
+  IF reader_zone IS NULL OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = reader_zone) THEN
+    RAISE EXCEPTION 'Choose a valid local time zone.' USING ERRCODE = '22023';
+  END IF;
+
+  now_at := clock_timestamp();
+  end_at := coalesce(activity_at, now_at);
+  day_key := (end_at AT TIME ZONE reader_zone)::date;
+  IF NOT isfinite(end_at) OR end_at > now_at THEN
+    RAISE EXCEPTION 'Choose an end time at or before now.' USING ERRCODE = '22023';
+  END IF;
+
+  IF activity_kind = 'progress_update' THEN
+    IF session_start IS NOT NULL OR minutes < 0 THEN
+      RAISE EXCEPTION 'Choose a valid reading duration.' USING ERRCODE = '22023';
+    END IF;
+    duration_minutes := minutes;
+    -- A time zone can repeat midnight. The last second of yesterday finds the first occurrence.
+    midnight_at := least(day_key::timestamp AT TIME ZONE reader_zone,
+      ((day_key::timestamp - interval '1 second') AT TIME ZONE reader_zone) + interval '1 second');
+
+    SELECT logged_at INTO previous_update_at FROM public.reading_logs
+    WHERE book_id = target_book AND user_id = owner_id AND kind = 'progress_update'
+      AND local_day = day_key AND (logged_at, id) < (end_at, log_id)
+    ORDER BY logged_at DESC, id DESC LIMIT 1;
+  ELSIF activity_kind = 'session' THEN
+    IF activity_at IS NULL OR session_start IS NULL OR NOT isfinite(session_start)
+      OR session_start >= end_at OR day_key <> (now_at AT TIME ZONE reader_zone)::date
+      OR (session_start AT TIME ZONE reader_zone)::date <> day_key
+      OR mod(extract(epoch FROM end_at - session_start), 60) <> 0 THEN
+      RAISE EXCEPTION 'Choose a start before the end, with both times today.' USING ERRCODE = '22023';
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM public.reading_logs
+      WHERE book_id = target_book AND user_id = owner_id AND kind = 'session'
+        AND logged_at > session_start AND session_started_at < end_at
+    ) THEN
+      RAISE EXCEPTION 'These times overlap a session already logged for this book.' USING ERRCODE = '22023';
+    END IF;
+    duration_minutes := (extract(epoch FROM end_at - session_start) / 60)::integer;
+  ELSE
+    RAISE EXCEPTION 'Choose a valid reading action.' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.reading_logs (
+    id, user_id, book_id, current_page, reading_time_minutes, logged_at, kind,
+    starting_page, local_day, time_zone, window_started_at, session_started_at
+  ) VALUES (
+    log_id, owner_id, target_book, target_page, duration_minutes, end_at, activity_kind,
+    base_page, day_key, reader_zone,
+    CASE WHEN activity_kind = 'progress_update' THEN least(end_at, greatest(midnight_at, previous_update_at)) END,
+    session_start
+  ) RETURNING * INTO entry;
+
+  IF activity_kind = 'progress_update' THEN
+    SELECT * INTO following_update FROM public.reading_logs
+    WHERE book_id = target_book AND user_id = owner_id AND kind = 'progress_update'
+      AND local_day = day_key AND (logged_at, id) > (end_at, log_id)
+    ORDER BY logged_at, id LIMIT 1;
+
+    IF FOUND THEN
+      UPDATE public.reading_logs
+      SET window_started_at = greatest(end_at, following_update.window_started_at)
+      WHERE id = following_update.id AND book_id = target_book AND user_id = owner_id;
+    END IF;
+  END IF;
+
+  UPDATE public.books SET
+    current_page = target_page,
+    status = CASE WHEN target_page = total_pages THEN 'Finished' ELSE status END,
+    date_finished = CASE WHEN target_page = total_pages
+      THEN coalesce(date_finished, (now_at AT TIME ZONE reader_zone)::date) ELSE date_finished END
+  WHERE id = target_book AND user_id = owner_id;
+
+  RETURN entry;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_reading_activity(uuid, uuid, text, integer, integer, integer, timestamptz, timestamptz, text)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.save_reading_activity(uuid, uuid, text, integer, integer, integer, timestamptz, timestamptz, text)
+  TO authenticated;
+
+-- The service endpoint keeps its legacy contract and takes the same book lock.
+CREATE FUNCTION public.save_legacy_reading_log(
+  owner_id uuid, target_book uuid, requested_page integer, minutes integer,
+  activity_at timestamptz, today date
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  book public.books%ROWTYPE;
+  entry public.reading_logs%ROWTYPE;
+  final_page integer;
+  reached_end boolean;
+BEGIN
+  SELECT * INTO book FROM public.books
+  WHERE id = target_book AND user_id = owner_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Book not found.' USING ERRCODE = 'P0002';
+  END IF;
+  IF book.status = 'Wishlist' THEN
+    RAISE EXCEPTION 'Add this book to your library before logging reading.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Once a book has app activity, keep future legacy page deltas compatible with its stored baselines.
+  INSERT INTO public.reading_logs (book_id, user_id, current_page, reading_time_minutes, logged_at, starting_page)
+  VALUES (target_book, owner_id, requested_page, minutes, coalesce(activity_at, clock_timestamp()),
+    CASE WHEN EXISTS (
+      SELECT 1 FROM public.reading_logs
+      WHERE book_id = target_book AND user_id = owner_id AND kind <> 'legacy'
+    ) THEN coalesce(book.current_page, 0) END)
+  RETURNING * INTO entry;
+
+  IF book.status = 'Paused' THEN
+    UPDATE public.book_pause_periods SET resumed_at = clock_timestamp()
+    WHERE book_id = target_book AND user_id = owner_id AND resumed_at IS NULL;
+  END IF;
+
+  final_page := greatest(coalesce(book.current_page, 0), requested_page);
+  reached_end := book.total_pages IS NOT NULL AND book.total_pages > 0 AND final_page >= book.total_pages;
+  UPDATE public.books SET
+    current_page = final_page,
+    status = CASE WHEN reached_end THEN 'Finished' WHEN status <> 'Finished' THEN 'Reading' ELSE status END,
+    date_started = CASE WHEN status NOT IN ('Reading', 'Finished') THEN coalesce(date_started, today) ELSE date_started END,
+    date_finished = CASE WHEN reached_end THEN coalesce(date_finished, today) ELSE date_finished END
+  WHERE id = target_book AND user_id = owner_id RETURNING * INTO book;
+
+  RETURN jsonb_build_object(
+    'log', jsonb_build_object('id', entry.id, 'current_page', entry.current_page,
+      'reading_time_minutes', entry.reading_time_minutes, 'logged_at', entry.logged_at),
+    'book', jsonb_build_object('id', book.id, 'status', book.status,
+      'current_page', book.current_page, 'total_pages', book.total_pages)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.save_legacy_reading_log(uuid, uuid, integer, integer, timestamptz, date)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.save_legacy_reading_log(uuid, uuid, integer, integer, timestamptz, date) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.journal_tag_key(p_tag text)
+RETURNS text
+LANGUAGE sql IMMUTABLE STRICT
+SET search_path = ''
+AS $$
+  SELECT CASE lower(btrim(p_tag)) WHEN '#review' THEN 'review' ELSE lower(btrim(p_tag)) END
+$$;
+
+CREATE OR REPLACE FUNCTION public.list_journal_tag_members(p_tag text)
+RETURNS TABLE (entity_type text, entity_id uuid, included boolean)
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT entries.entity_type, entries.entity_id,
+    bool_or(EXISTS (
+      SELECT 1 FROM unnest(entries.tags) AS tag(value)
+      WHERE public.journal_tag_key(tag.value) = public.journal_tag_key(p_tag)
+    )) AS included
+  FROM (
+    SELECT 'Book' AS entity_type, book_id AS entity_id, tags
+    FROM public.book_journal WHERE user_id = auth.uid()
+    UNION ALL
+    SELECT 'Standalone', id, tags FROM public.standalone_journal WHERE user_id = auth.uid()
+    UNION ALL
+    SELECT 'Author', author_id, tags FROM public.author_journal WHERE user_id = auth.uid()
+    UNION ALL
+    SELECT 'Series', series_id, tags FROM public.series_journal WHERE user_id = auth.uid()
+  ) AS entries
+  GROUP BY entries.entity_type, entries.entity_id
+$$;
+
+CREATE OR REPLACE FUNCTION public.manage_journal_tag(
+  p_tag text,
+  p_name text,
+  p_added jsonb DEFAULT '[]'::jsonb,
+  p_removed jsonb DEFAULT '[]'::jsonb
+)
+RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  owner_id uuid := auth.uid();
+  old_key text := public.journal_tag_key(p_tag);
+  new_name text := btrim(p_name);
+  new_key text := public.journal_tag_key(new_name);
+  source record;
+  added_ids uuid[];
+  removed_ids uuid[];
+BEGIN
+  IF owner_id IS NULL THEN
+    RAISE EXCEPTION 'Sign in to manage journal tags.' USING ERRCODE = '42501';
+  END IF;
+  IF old_key IS NULL OR old_key = '' OR starts_with(old_key, '__journal:') THEN
+    RAISE EXCEPTION 'This tag cannot be changed.';
+  END IF;
+  IF new_key = '' OR starts_with(new_key, '__journal:') THEN
+    RAISE EXCEPTION 'Enter a valid tag name.';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('journal-tags:' || owner_id::text, 0));
+  IF new_key <> old_key AND EXISTS (
+    SELECT 1 FROM public.list_journal_tag_members(new_name) WHERE included
+  ) THEN
+    RAISE EXCEPTION 'A tag with that name already exists.';
+  END IF;
+
+  -- The table and column names come from this fixed list. Every update
+  -- stays under the caller's RLS policies and the caller's user ID.
+  FOR source IN
+    SELECT * FROM (VALUES
+      ('Book', 'book_journal', 'book_id'),
+      ('Author', 'author_journal', 'author_id'),
+      ('Series', 'series_journal', 'series_id'),
+      ('Standalone', 'standalone_journal', 'id')
+    ) AS sources(entity_type, table_name, entity_column)
+  LOOP
+    SELECT ARRAY(
+      SELECT item.entity_id FROM jsonb_to_recordset(p_added) AS item(entity_type text, entity_id uuid)
+      WHERE item.entity_type = source.entity_type AND item.entity_id IS NOT NULL
+    ), ARRAY(
+      SELECT item.entity_id FROM jsonb_to_recordset(p_removed) AS item(entity_type text, entity_id uuid)
+      WHERE item.entity_type = source.entity_type AND item.entity_id IS NOT NULL
+    ) INTO added_ids, removed_ids;
+
+    EXECUTE format($query$
+      UPDATE public.%I AS entry
+      SET tags = nullif(ARRAY(
+        SELECT tag.value
+        FROM unnest(entry.tags) WITH ORDINALITY AS tag(value, position)
+        WHERE public.journal_tag_key(tag.value) IS DISTINCT FROM $2
+        ORDER BY tag.position
+      ) || CASE WHEN $3 IS NOT NULL AND NOT entry.%I = ANY($5)
+        THEN ARRAY[$3] ELSE ARRAY[]::text[] END, ARRAY[]::text[])
+      WHERE entry.user_id = $1 AND (
+        EXISTS (
+          SELECT 1 FROM unnest(entry.tags) AS tag(value)
+          WHERE public.journal_tag_key(tag.value) = $2
+        ) AND ($3 IS NULL OR $6 OR entry.%I = ANY($5))
+        OR $3 IS NOT NULL AND entry.%I = ANY($4)
+      )
+    $query$, source.table_name, source.entity_column, source.entity_column, source.entity_column)
+    USING owner_id, old_key, new_name, added_ids, removed_ids, new_name <> btrim(p_tag);
+  END LOOP;
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.journal_tag_key(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.list_journal_tag_members(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.manage_journal_tag(text, text, jsonb, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.journal_tag_key(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_journal_tag_members(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.manage_journal_tag(text, text, jsonb, jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.list_journal_tag_entries(p_tag text)
+RETURNS TABLE (
+  entity_type text, entity_id uuid, entry_id uuid, entry_date date,
+  content text, label text, included boolean
+)
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT entries.entity_type, entries.entity_id, entries.entry_id, entries.entry_date, entries.content,
+    CASE WHEN EXISTS (
+      SELECT 1 FROM unnest(entries.tags) AS tag(value)
+      WHERE public.journal_tag_key(tag.value) = 'review'
+    ) THEN 'review' ELSE entries.label END,
+    EXISTS (
+      SELECT 1 FROM unnest(entries.tags) AS tag(value)
+      WHERE public.journal_tag_key(tag.value) = public.journal_tag_key(p_tag)
+    )
+  FROM (
+    SELECT 'Book' AS entity_type, book_id AS entity_id, id AS entry_id, entry_date, content, label::text, tags
+    FROM public.book_journal WHERE user_id = auth.uid()
+    UNION ALL
+    SELECT 'Author', author_id, id, entry_date, content, label::text, tags
+    FROM public.author_journal WHERE user_id = auth.uid()
+    UNION ALL
+    SELECT 'Series', series_id, id, entry_date, content, label::text, tags
+    FROM public.series_journal WHERE user_id = auth.uid()
+    UNION ALL
+    SELECT 'Standalone', id, id, entry_date, content, label::text, tags
+    FROM public.standalone_journal WHERE user_id = auth.uid()
+  ) AS entries
+$$;
+
+CREATE OR REPLACE FUNCTION public.manage_journal_tag_entries(
+  p_tag text,
+  p_name text,
+  p_added jsonb DEFAULT '[]'::jsonb,
+  p_removed jsonb DEFAULT '[]'::jsonb
+)
+RETURNS void
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  owner_id uuid := auth.uid();
+  new_name text := btrim(p_name);
+  new_key text := public.journal_tag_key(new_name);
+  source record;
+  added_ids uuid[];
+  removed_ids uuid[];
+BEGIN
+  -- Reuse the existing validation, lock, and global rename or delete.
+  -- Entry-specific changes are part of the same transaction.
+  PERFORM public.manage_journal_tag(p_tag, p_name);
+  IF new_name IS NULL THEN RETURN; END IF;
+
+  FOR source IN
+    SELECT * FROM (VALUES
+      ('Book', 'book_journal'),
+      ('Author', 'author_journal'),
+      ('Series', 'series_journal'),
+      ('Standalone', 'standalone_journal')
+    ) AS sources(entity_type, table_name)
+  LOOP
+    SELECT ARRAY(
+      SELECT item.entry_id FROM jsonb_to_recordset(p_added) AS item(entity_type text, entry_id uuid)
+      WHERE item.entity_type = source.entity_type AND item.entry_id IS NOT NULL
+    ), ARRAY(
+      SELECT item.entry_id FROM jsonb_to_recordset(p_removed) AS item(entity_type text, entry_id uuid)
+      WHERE item.entity_type = source.entity_type AND item.entry_id IS NOT NULL
+    ) INTO added_ids, removed_ids;
+    IF cardinality(added_ids) = 0 AND cardinality(removed_ids) = 0 THEN CONTINUE; END IF;
+
+    EXECUTE format($query$
+      UPDATE public.%I AS entry
+      SET tags = CASE WHEN entry.id = ANY($5) THEN nullif(ARRAY(
+        SELECT tag.value
+        FROM unnest(entry.tags) WITH ORDINALITY AS tag(value, position)
+        WHERE public.journal_tag_key(tag.value) IS DISTINCT FROM $2
+        ORDER BY tag.position
+      ), ARRAY[]::text[]) ELSE array_append(entry.tags, $3) END
+      WHERE entry.user_id = $1 AND (entry.id = ANY($4) OR entry.id = ANY($5))
+        AND (entry.id = ANY($5)) = EXISTS (
+          SELECT 1 FROM unnest(entry.tags) AS tag(value)
+          WHERE public.journal_tag_key(tag.value) = $2
+        )
+    $query$, source.table_name)
+    USING owner_id, new_key, new_name, added_ids, removed_ids;
+  END LOOP;
+END
+$$;
+
+REVOKE ALL ON FUNCTION public.list_journal_tag_entries(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.manage_journal_tag_entries(text, text, jsonb, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.list_journal_tag_entries(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.manage_journal_tag_entries(text, text, jsonb, jsonb) TO authenticated;
+
+-- ── STANDALONE JOURNAL AND TARGET CHANGES ───────────────────
+ALTER TABLE public.standalone_journal
+  ALTER COLUMN public_id SET DEFAULT public.generate_journal_entry_public_id();
+
+CREATE INDEX standalone_journal_parent_entry_idx ON public.standalone_journal(parent_entry_id);
+ALTER TABLE public.standalone_journal ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.standalone_journal TO authenticated;
+GRANT SELECT ON public.standalone_journal TO service_role;
+
+CREATE POLICY "standalone_journal: owner access"
+  ON public.standalone_journal TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+CREATE TRIGGER standalone_journal_ensure_public_id
+  BEFORE INSERT OR UPDATE OF public_id ON public.standalone_journal
+  FOR EACH ROW EXECUTE FUNCTION public.ensure_journal_entry_public_id();
+
+CREATE TRIGGER standalone_journal_set_updated_at
+  BEFORE UPDATE ON public.standalone_journal
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TRIGGER standalone_journal_delete_media_links
+  BEFORE DELETE ON public.standalone_journal
+  FOR EACH ROW EXECUTE FUNCTION public.delete_journal_entry_media_links('standalone_note');
+
+CREATE FUNCTION public.delete_standalone_journal_visibility()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  DELETE FROM public.journal_entry_visibility
+  WHERE user_id = OLD.user_id AND entity_type = 'Standalone' AND source = 'standalone_note'
+    AND entity_id = OLD.id AND source_id = OLD.id::text;
+  RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER standalone_journal_delete_visibility
+  BEFORE DELETE ON public.standalone_journal
+  FOR EACH ROW EXECUTE FUNCTION public.delete_standalone_journal_visibility();
+
+CREATE FUNCTION public.reassign_journal_thread(
+  p_source text, p_entry_id uuid, p_target_id uuid, p_fields jsonb
+)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  owner_id uuid := auth.uid();
+  journal_table text;
+  target_table text;
+  target_column text;
+  scope_type text;
+  original_target uuid;
+  target_exists boolean;
+  parent_id uuid;
+  entry_tags text[];
+  thread_ids uuid[] := ARRAY[p_entry_id];
+  level_ids uuid[] := ARRAY[p_entry_id];
+  saved jsonb;
+BEGIN
+  SELECT spec.journal_table, spec.target_table, spec.target_column, spec.scope_type
+    INTO journal_table, target_table, target_column, scope_type
+  FROM (VALUES
+    ('book_note', 'book_journal', 'books', 'book_id', 'Book'),
+    ('series_note', 'series_journal', 'series', 'series_id', 'Series'),
+    ('author_note', 'author_journal', 'authors', 'author_id', 'Author')
+  ) AS spec(source, journal_table, target_table, target_column, scope_type)
+  WHERE spec.source = p_source;
+
+  IF owner_id IS NULL OR journal_table IS NULL THEN
+    RAISE EXCEPTION 'This journal entry cannot be reassigned.' USING ERRCODE = '42501';
+  END IF;
+
+  EXECUTE format('SELECT true FROM public.%I WHERE id = $1 AND user_id = $2 FOR KEY SHARE', target_table)
+    INTO target_exists USING p_target_id, owner_id;
+  IF target_exists IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Choose an available destination.' USING ERRCODE = '42501';
+  END IF;
+
+  EXECUTE format('SELECT %I, parent_entry_id, tags FROM public.%I WHERE id = $1 AND user_id = $2 FOR UPDATE',
+    target_column, journal_table)
+    INTO original_target, parent_id, entry_tags USING p_entry_id, owner_id;
+  IF original_target IS NULL THEN
+    RAISE EXCEPTION 'Journal entry is unavailable.' USING ERRCODE = '42501';
+  END IF;
+  IF parent_id IS NOT NULL OR EXISTS (
+    SELECT 1 FROM unnest(entry_tags) AS tag
+    WHERE starts_with(tag, '__journal:generated-event:') OR starts_with(tag, '__journal:reading-log:')
+  ) THEN
+    RAISE EXCEPTION 'Detach this note before changing its linked item.';
+  END IF;
+
+  -- Lock each level before reading its children so new replies cannot be missed.
+  WHILE cardinality(level_ids) > 0 LOOP
+    EXECUTE format(
+      'SELECT ARRAY(SELECT id FROM public.%I WHERE user_id = $1 AND parent_entry_id = ANY($2)
+       AND id <> ALL($3) ORDER BY id FOR UPDATE)', journal_table
+    ) INTO level_ids USING owner_id, level_ids, thread_ids;
+    thread_ids := thread_ids || level_ids;
+  END LOOP;
+
+  EXECUTE format('UPDATE public.%I SET %I = $1 WHERE user_id = $2 AND id = ANY($3)',
+    journal_table, target_column)
+    USING p_target_id, owner_id, thread_ids;
+
+  EXECUTE format($query$
+    UPDATE public.%I AS entry
+    SET label = fields.label, attribution = fields.attribution, content = fields.content,
+        tags = fields.tags, page_start = fields.page_start, entry_date = fields.entry_date, updated_at = now()
+    FROM jsonb_to_record($1) AS fields(
+      label text, attribution text, content text, tags text[], page_start integer, entry_date date
+    )
+    WHERE entry.id = $2 AND entry.user_id = $3
+    RETURNING to_jsonb(entry)
+  $query$, journal_table) INTO saved USING p_fields, p_entry_id, owner_id;
+
+  IF original_target <> p_target_id THEN
+    WITH moved AS (
+      DELETE FROM public.journal_entry_visibility
+      WHERE user_id = owner_id AND entity_type = scope_type AND entity_id = original_target
+        AND source = p_source AND source_id = ANY(thread_ids::text[])
+      RETURNING user_id, entity_type, source, source_id, hidden_at, created_at
+    )
+    INSERT INTO public.journal_entry_visibility (user_id, entity_type, entity_id, source, source_id, hidden_at, created_at)
+    SELECT user_id, entity_type, p_target_id, source, source_id, hidden_at, created_at FROM moved
+    ON CONFLICT (user_id, entity_type, entity_id, source, source_id) DO NOTHING;
+  END IF;
+
+  RETURN saved;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.reassign_journal_thread(text, uuid, uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reassign_journal_thread(text, uuid, uuid, jsonb) TO authenticated;
+NOTIFY pgrst, 'reload schema';
+
+-- ── READING GOALS & PLANS ──────────────────────────────────────
+
+CREATE TABLE public.reading_goals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  period text NOT NULL CHECK (period IN ('month', 'year', 'custom')),
+  start_date date NOT NULL,
+  end_date date NOT NULL,
+  minimum_books integer NOT NULL CHECK (minimum_books > 0),
+  stretch_books integer CHECK (stretch_books > minimum_books),
+  CONSTRAINT reading_goals_dates_valid CHECK (
+    start_date >= DATE '0001-01-01' AND end_date <= DATE '9999-12-31' AND end_date >= start_date
+    AND CASE period
+      WHEN 'month' THEN extract(day FROM start_date) = 1
+        AND end_date = (start_date + interval '1 month')::date - 1
+      WHEN 'year' THEN extract(day FROM start_date) = 1 AND extract(month FROM start_date) = 1
+        AND end_date = (start_date + interval '1 year')::date - 1
+      WHEN 'custom' THEN end_date - start_date >= 28
+      ELSE false
+    END
+  )
+);
+
+CREATE TABLE public.reading_plans (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
+  book_id uuid REFERENCES public.books(id) ON DELETE CASCADE,
+  series_id uuid REFERENCES public.series(id) ON DELETE CASCADE,
+  volume_ids uuid[],
+  start_date date NOT NULL,
+  deadline date,
+  target_start_date date,
+  target_unit text,
+  target_value integer,
+  reader_zone text NOT NULL,
+  CONSTRAINT reading_plans_dates_valid CHECK (
+    (deadline IS NOT NULL AND target_start_date IS NULL AND deadline BETWEEN start_date AND DATE '9999-12-31')
+    OR (deadline IS NULL AND target_start_date IS NOT NULL AND target_start_date BETWEEN start_date AND DATE '9999-12-31')
+  ),
+  CONSTRAINT reading_plans_selection_valid CHECK (
+    (book_id IS NOT NULL AND series_id IS NULL AND volume_ids IS NULL)
+    OR (book_id IS NULL AND series_id IS NOT NULL AND volume_ids IS NOT NULL
+      AND cardinality(volume_ids) > 0 AND array_ndims(volume_ids) = 1 AND array_lower(volume_ids, 1) = 1)
+  ),
+  CONSTRAINT reading_plans_target_valid CHECK (
+    (target_unit IS NULL AND target_value IS NULL)
+    OR (book_id IS NOT NULL AND deadline IS NOT NULL AND target_unit IS NOT NULL
+      AND target_value IS NOT NULL AND target_value > 0
+      AND (target_unit = 'page' OR (target_unit = 'percentage' AND target_value <= 100)))
+  )
+);
+
+CREATE INDEX reading_goals_user_id_idx ON public.reading_goals (user_id);
+CREATE INDEX reading_plans_user_id_idx ON public.reading_plans (user_id);
+CREATE INDEX reading_plans_book_id_idx ON public.reading_plans (book_id);
+CREATE INDEX reading_plans_series_id_idx ON public.reading_plans (series_id);
+
+ALTER TABLE public.reading_goals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reading_plans ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.reading_goals, public.reading_plans FROM PUBLIC, anon, authenticated;
+GRANT SELECT, DELETE ON public.reading_goals, public.reading_plans TO authenticated;
+GRANT INSERT (period, start_date, end_date, minimum_books, stretch_books),
+  UPDATE (period, start_date, end_date, minimum_books, stretch_books)
+  ON public.reading_goals TO authenticated;
+GRANT INSERT (book_id, series_id, volume_ids, deadline, target_start_date, reader_zone, target_unit, target_value),
+  UPDATE (deadline, target_start_date, volume_ids, reader_zone, target_unit, target_value)
+  ON public.reading_plans TO authenticated;
+
+CREATE POLICY reading_goals_owner ON public.reading_goals FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+CREATE POLICY reading_plans_owner ON public.reading_plans FOR ALL TO authenticated
+  USING (user_id = (SELECT auth.uid())) WITH CHECK (user_id = (SELECT auth.uid()));
+
+CREATE FUNCTION public.validate_reading_plan_dates() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  reader_today date;
+  target_date date := coalesce(NEW.deadline, NEW.target_start_date);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = NEW.reader_zone) THEN
+    RAISE EXCEPTION 'Choose a valid time zone.' USING ERRCODE = '23514';
+  END IF;
+  reader_today := (statement_timestamp() AT TIME ZONE NEW.reader_zone)::date;
+  IF TG_OP = 'INSERT' THEN
+    NEW.start_date := reader_today;
+  ELSIF (NEW.deadline IS NULL) <> (OLD.deadline IS NULL) THEN
+    RAISE EXCEPTION 'A saved plan keeps its original type.' USING ERRCODE = '23514';
+  END IF;
+  IF (TG_OP = 'INSERT' OR target_date IS DISTINCT FROM coalesce(OLD.deadline, OLD.target_start_date))
+    AND (NOT isfinite(target_date) OR target_date < reader_today) THEN
+    RAISE EXCEPTION 'Choose a date of today or later.' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION public.validate_reading_plan_selection() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  eligible_books integer;
+  selected_ids uuid[] := coalesce(NEW.volume_ids, ARRAY[NEW.book_id]);
+  is_start_plan boolean := NEW.target_start_date IS NOT NULL;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.volume_ids IS NOT DISTINCT FROM OLD.volume_ids THEN
+      RETURN NEW;
+    END IF;
+    IF coalesce(cardinality(NEW.volume_ids), 0) = 0
+      OR (SELECT count(DISTINCT id) FROM unnest(NEW.volume_ids) AS selected(id)) <> cardinality(NEW.volume_ids) THEN
+      RAISE EXCEPTION 'Choose one or more distinct volumes from this series.' USING ERRCODE = '23514';
+    END IF;
+    -- Retain existing slots even if a volume is now finished, moved, or deleted.
+    -- Only newly selected volumes need to qualify.
+    SELECT ARRAY(SELECT id FROM unnest(NEW.volume_ids) AS selected(id) WHERE id <> ALL(OLD.volume_ids))
+    INTO selected_ids;
+  END IF;
+
+  IF NEW.series_id IS NOT NULL THEN
+    PERFORM 1 FROM public.series WHERE id = NEW.series_id AND user_id = NEW.user_id FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Choose a series from your library.' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  SELECT count(*) INTO eligible_books FROM (
+    SELECT id FROM public.books
+    WHERE id = ANY(selected_ids) AND user_id = NEW.user_id AND status NOT IN ('Wishlist', 'Finished')
+      AND (NEW.series_id IS NULL OR series_id = NEW.series_id)
+      AND (NOT is_start_plan OR (status IN ('To Read', 'Up Next') AND date_started IS NULL AND coalesce(current_page, 0) = 0))
+    ORDER BY id FOR SHARE
+  ) AS eligible;
+
+  -- Duplicates and null IDs on insert also produce fewer eligible books than array slots.
+  IF eligible_books <> cardinality(selected_ids) THEN
+    IF is_start_plan THEN
+      RAISE EXCEPTION 'Choose library books you haven’t started yet.' USING ERRCODE = '23514';
+    ELSIF NEW.series_id IS NULL THEN
+      RAISE EXCEPTION 'Choose an unfinished book from your library.' USING ERRCODE = '23514';
+    ELSE
+      RAISE EXCEPTION 'Choose one or more distinct unfinished volumes from this series.' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.validate_reading_plan_dates(), public.validate_reading_plan_selection()
+  FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER reading_plans_validate_dates
+  BEFORE INSERT OR UPDATE OF deadline, target_start_date, reader_zone ON public.reading_plans
+  FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_dates();
+CREATE TRIGGER reading_plans_validate_selection
+  BEFORE INSERT OR UPDATE OF volume_ids ON public.reading_plans
+  FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_selection();
+
+CREATE FUNCTION public.validate_reading_plan_target() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  book_total integer;
+  book_page integer;
+  target_page bigint;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF (NEW.target_unit IS NULL) <> (OLD.target_unit IS NULL) THEN
+      RAISE EXCEPTION 'A saved plan keeps its original type.' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.target_unit IS NOT DISTINCT FROM OLD.target_unit
+      AND NEW.target_value IS NOT DISTINCT FROM OLD.target_value THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  -- Leave malformed targets to the table constraint.
+  IF NEW.target_unit IS NULL OR NEW.target_value IS NULL OR NEW.target_value < 1
+    OR NEW.target_unit NOT IN ('page', 'percentage')
+    OR (NEW.target_unit = 'percentage' AND NEW.target_value > 100)
+    OR NEW.book_id IS NULL OR NEW.deadline IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT total_pages, coalesce(current_page, 0) INTO book_total, book_page
+  FROM public.books WHERE id = NEW.book_id AND user_id = NEW.user_id AND status <> 'Wishlist' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Choose a book from your library.' USING ERRCODE = '23514';
+  END IF;
+  IF book_total IS NULL OR book_total <= 0 THEN
+    RAISE EXCEPTION 'Add a total page count for this book first.' USING ERRCODE = '23514';
+  END IF;
+
+  target_page := CASE WHEN NEW.target_unit = 'percentage'
+    THEN (book_total::bigint * NEW.target_value + 99) / 100
+    ELSE NEW.target_value END;
+  IF target_page > book_total THEN
+    RAISE EXCEPTION 'Choose a target within the book’s total pages.' USING ERRCODE = '23514';
+  END IF;
+  IF target_page <= book_page THEN
+    RAISE EXCEPTION 'Choose a target ahead of your current page.' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.validate_reading_plan_target() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER reading_plans_validate_target
+  BEFORE INSERT OR UPDATE OF target_unit, target_value ON public.reading_plans
+  FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_target();

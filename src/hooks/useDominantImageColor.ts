@@ -3,6 +3,13 @@ import { useEffect, useState } from "react";
 const FALLBACK_COLOR = "var(--primary)";
 const MAX_SAMPLE_SIZE = 64;
 const COLOR_BUCKET_SIZE = 24;
+const NO_COVER_COLOR = "#ead0d3";
+const MONOCHROME_COVER_COLOR = "#dcd1ec";
+// Fixed swatches, ordered by hue and shared across screen sizes and themes.
+const BOOK_HERO_PALETTE = [
+  "#efcac2", "#efcfad", "#efe1af", "#d1e4b7", "#bee2d7", "#bdd9ec",
+  "#cbd3ed", "#dfcbec", "#ebcde0",
+] as const;
 
 type ColorBucket = {
   count: number;
@@ -17,30 +24,41 @@ type HslColor = {
   lightness: number;
 };
 
-export function useDominantImageColor(imageUrl?: string | null): string {
-  const [color, setColor] = useState(FALLBACK_COLOR);
+export function useDominantImageColor(
+  imageUrl?: string | null,
+): string {
+  return useImageColor(imageUrl, getDominantImageColor, FALLBACK_COLOR);
+}
+
+export function useBookHeroColor(imageUrl?: string | null): string {
+  return useImageColor(imageUrl, getBookHeroColor, NO_COVER_COLOR);
+}
+
+function useImageColor(
+  imageUrl: string | null | undefined,
+  readColor: (image: HTMLImageElement) => string | null,
+  fallbackColor: string,
+): string {
+  const [sample, setSample] = useState<{ imageUrl: string; color: string | null } | null>(null);
 
   useEffect(() => {
-    if (!imageUrl) {
-      setColor(FALLBACK_COLOR);
-      return;
-    }
+    if (!imageUrl) return;
 
     let cancelled = false;
     const image = new Image();
+    const finish = (color: string | null) => {
+      if (!cancelled) setSample({ imageUrl, color });
+    };
 
     image.crossOrigin = "anonymous";
     image.onload = () => {
       try {
-        const nextColor = getDominantImageColor(image);
-        if (!cancelled) setColor(nextColor ?? FALLBACK_COLOR);
+        finish(readColor(image));
       } catch {
-        if (!cancelled) setColor(FALLBACK_COLOR);
+        finish(null);
       }
     };
-    image.onerror = () => {
-      if (!cancelled) setColor(FALLBACK_COLOR);
-    };
+    image.onerror = () => finish(null);
     image.src = imageUrl;
 
     return () => {
@@ -48,12 +66,12 @@ export function useDominantImageColor(imageUrl?: string | null): string {
       image.onload = null;
       image.onerror = null;
     };
-  }, [imageUrl]);
+  }, [imageUrl, readColor]);
 
-  return color;
+  return sample?.imageUrl === imageUrl ? sample?.color ?? fallbackColor : fallbackColor;
 }
 
-function getDominantImageColor(image: HTMLImageElement): string | null {
+function getImagePixels(image: HTMLImageElement, smooth = true): Uint8ClampedArray | null {
   const sourceWidth = image.naturalWidth || image.width;
   const sourceHeight = image.naturalHeight || image.height;
 
@@ -69,9 +87,45 @@ function getDominantImageColor(image: HTMLImageElement): string | null {
 
   canvas.width = width;
   canvas.height = height;
+  // For book heroes, sample individual pixels without browser-dependent resampling filters.
+  context.imageSmoothingEnabled = smooth;
   context.drawImage(image, 0, 0, width, height);
 
-  const pixels = context.getImageData(0, 0, width, height).data;
+  return context.getImageData(0, 0, width, height).data;
+}
+
+function getBookHeroColor(image: HTMLImageElement): string | null {
+  const pixels = getImagePixels(image, false);
+  if (!pixels) return null;
+
+  const counts = BOOK_HERO_PALETTE.map(() => 0);
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (pixels[index + 3] < 180) continue;
+
+    const red = pixels[index];
+    const green = pixels[index + 1];
+    const blue = pixels[index + 2];
+    const max = Math.max(red, green, blue);
+    const min = Math.min(red, green, blue);
+    const spread = max - min;
+    if (spread < 30 || max + min < 52 || max + min > 460) continue;
+
+    const hue = max === red ? (green - blue) / spread
+      : max === green ? 2 + (blue - red) / spread
+      : 4 + (red - green) / spread;
+    const swatch = Math.round((hue * BOOK_HERO_PALETTE.length) / 6 + BOOK_HERO_PALETTE.length) % BOOK_HERO_PALETTE.length;
+    counts[swatch] += 1;
+  }
+
+  // Prefer the earliest swatch when equally common colors tie.
+  const highestCount = Math.max(...counts);
+  return highestCount ? BOOK_HERO_PALETTE[counts.indexOf(highestCount)] : MONOCHROME_COVER_COLOR;
+}
+
+function getDominantImageColor(image: HTMLImageElement): string | null {
+  const pixels = getImagePixels(image);
+  if (!pixels) return null;
+
   const preferredColor = findDominantColor(pixels, {
     maxLightness: 0.78,
     requireSaturation: true,

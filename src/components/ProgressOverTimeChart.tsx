@@ -1,6 +1,9 @@
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
+import { useChartEntrance } from "@/hooks/useChartEntrance";
+import { useChartPointTransition, type ChartPosition } from "@/hooks/useChartPointTransition";
 import { PauseCircle } from "lucide-react";
 import { VerticalBarChart } from "@/components/design";
+import { ChartReferenceLegend, ChartReferenceLine } from "@/components/design/ChartReferenceLine";
 import ChartTooltip from "@/components/design/ChartTooltip";
 import {
   buildPagesTimeline,
@@ -9,6 +12,7 @@ import {
   getPagesPerHour,
 } from "@/lib/bookAnalytics";
 import type { ProgressTimelinePoint } from "@/lib/bookAnalytics";
+import { readingPageDeltas } from "@/lib/readingPageDeltas";
 import type { BookPausePeriod, ReadingLog } from "@/types";
 
 export type ProgressOverTimeChartMode = "progress" | "speed" | "pages";
@@ -25,11 +29,9 @@ interface SpeedTimelinePoint {
   value: number;
 }
 
-interface BaseChartPoint {
+interface BaseChartPoint extends ChartPosition {
   dayKey: string;
   value: number;
-  x: number;
-  y: number;
 }
 
 interface ProgressChartPoint extends BaseChartPoint, ProgressTimelinePoint {
@@ -66,18 +68,15 @@ function toLocalDayKey(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function buildSpeedTimeline(logs: ReadingLog[]): SpeedTimelinePoint[] {
-  let previousPage = 0;
+function buildSpeedTimeline(logs: ReadingLog[]): { points: SpeedTimelinePoint[]; average: number | null } {
+  let timedPages = 0;
+  let timedMinutes = 0;
   const dailyTotals = new Map<string, { pages: number; minutes: number }>();
-  const sortedLogs = [...logs].sort(
-    (a, b) => new Date(a.logged_at).getTime() - new Date(b.logged_at).getTime(),
-  );
-
-  for (const log of sortedLogs) {
-    const pagesRead = Math.max(0, log.current_page - previousPage);
-    previousPage = log.current_page;
+  for (const { log, pages: pagesRead } of readingPageDeltas(logs, "previous")) {
     if (!log.reading_time_minutes || log.reading_time_minutes <= 0) continue;
 
+    timedPages += pagesRead;
+    timedMinutes += log.reading_time_minutes;
     const dayKey = toLocalDayKey(new Date(log.logged_at));
     const current = dailyTotals.get(dayKey) ?? { pages: 0, minutes: 0 };
     dailyTotals.set(dayKey, {
@@ -87,7 +86,7 @@ function buildSpeedTimeline(logs: ReadingLog[]): SpeedTimelinePoint[] {
   }
 
   const keys = [...dailyTotals.keys()].sort();
-  if (keys.length === 0) return [];
+  if (keys.length === 0) return { points: [], average: null };
 
   const first = dayFromKey(keys[0]);
   const last = dayFromKey(keys[keys.length - 1]);
@@ -109,22 +108,23 @@ function buildSpeedTimeline(logs: ReadingLog[]): SpeedTimelinePoint[] {
     cursor.setDate(cursor.getDate() + 1);
   }
 
-  return points;
+  return { points, average: getPagesPerHour({ pages: timedPages, readingMinutes: timedMinutes }) };
 }
 
 export default function ProgressOverTimeChart({
   logs,
   totalPages,
-  pausePeriods = [],
+  pausePeriods,
   mode = "progress",
 }: ProgressOverTimeChartProps) {
-  const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
+  const motion = useChartEntrance<HTMLDivElement>();
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const gradientId = `timeline-fill-${useId().replace(/:/g, "")}`;
   const progressTimeline = useMemo(
     () => buildProgressTimeline(logs, totalPages, pausePeriods),
     [logs, pausePeriods, totalPages],
   );
-  const speedTimeline = useMemo(() => buildSpeedTimeline(logs), [logs]);
+  const { points: speedTimeline, average: averageSpeed } = useMemo(() => buildSpeedTimeline(logs), [logs]);
   const pagesData = useMemo(
     () => buildPagesTimeline(logs).map((point) => ({
       key: point.dayKey,
@@ -150,7 +150,7 @@ export default function ProgressOverTimeChart({
     : ["100%", "50%", "0%"];
   const progressStartOffsetPercent = 1.5;
 
-  const getXPercent = (dayKey: string, isStart = false): number => {
+  const getXPercent = useCallback((dayKey: string, isStart = false): number => {
     const index = datePoints.findIndex((point) => point.dayKey === dayKey);
     if (index < 0) {
       if (datePoints.length === 0) return 0;
@@ -168,9 +168,9 @@ export default function ProgressOverTimeChart({
       progressStartOffsetPercent +
       (index / (datePoints.length - 1)) * (100 - progressStartOffsetPercent);
     return isStart ? Math.max(0, dateX - progressStartOffsetPercent) : dateX;
-  };
+  }, [datePoints]);
 
-  const pauseBands = progressTimeline.pauseSegments.map((segment, index) => {
+  const pauseBands = useMemo(() => progressTimeline.pauseSegments.map((segment, index) => {
     const startX = getXPercent(segment.startDayKey);
     const endX = Math.max(startX + 3, getXPercent(segment.endDayKey));
     return {
@@ -179,29 +179,32 @@ export default function ProgressOverTimeChart({
       endX,
       segment,
     };
-  });
+  }), [getXPercent, progressTimeline.pauseSegments]);
 
-  const chartPoints: ChartPoint[] = isSpeedMode
-    ? speedTimeline.map((point) => {
-        const x = getXPercent(point.dayKey);
-        const y = chartHeight - (point.value / yAxisMax) * chartHeight;
-        return { ...point, mode: "speed", x, y };
-      })
-    : progressTimeline.points.map((point) => {
-        const x = getXPercent(point.dayKey, point.isStart);
-        const y = chartHeight - (point.progressPercent / 100) * chartHeight;
-        return { ...point, mode: "progress", value: point.progressPercent, x, y };
-      });
-  const linePoints = chartPoints
-    .map((point) => `${point.x},${point.y}`)
-    .join(" ");
-  const areaPoints =
-    chartPoints.length > 0
-      ? `0,${chartHeight} ${chartPoints.map((point) => `${point.x},${point.y}`).join(" ")} 100,${chartHeight}`
-      : "";
+  const chartPoints = useMemo<ChartPoint[]>(() => isSpeedMode
+    ? speedTimeline.map((point) => ({
+        ...point,
+        key: point.dayKey,
+        mode: "speed",
+        x: getXPercent(point.dayKey),
+        y: chartHeight - (point.value / yAxisMax) * chartHeight,
+      }))
+    : progressTimeline.points.map((point) => ({
+        ...point,
+        key: point.isStart ? `${point.dayKey}-start` : point.dayKey,
+        mode: "progress",
+        value: point.progressPercent,
+        x: getXPercent(point.dayKey, point.isStart),
+        y: chartHeight - (point.progressPercent / 100) * chartHeight,
+      })), [getXPercent, isSpeedMode, progressTimeline.points, speedTimeline, yAxisMax]);
+  const lineAvailable = mode !== "pages" && (isSpeedMode ? maxSpeed > 0 : progressTimeline.isAvailable);
+  const positions = useChartPointTransition(chartPoints, lineAvailable);
+  const positionsByKey = new Map(positions.map((position) => [position.key, position]));
+  const linePoints = positions.map((point) => `${point.x},${point.y}`).join(" ");
+  const areaPoints = positions.length > 0 ? `0,${chartHeight} ${linePoints} 100,${chartHeight}` : "";
 
-  const activePoint =
-    activePointIndex === null ? null : chartPoints[activePointIndex] ?? null;
+  const activePoint = activeKey === null ? null : chartPoints.find((point) => point.key === activeKey);
+  const activePosition = activePoint && (positionsByKey.get(activePoint.key) ?? activePoint);
 
   const labelStep = useMemo(() => {
     if (datePoints.length <= 14) return 1;
@@ -212,18 +215,25 @@ export default function ProgressOverTimeChart({
   }, [datePoints.length]);
 
   if (mode === "pages") {
+    const averagePace = pagesData.length > 0
+      ? pagesData.reduce((total, point) => total + point.value, 0) / pagesData.length
+      : 0;
     return (
       <VerticalBarChart
         data={pagesData}
         formatValue={(value) => `${value.toLocaleString()} pages`}
         empty="No pages read data yet."
+        referenceLine={{
+          value: averagePace,
+          label: `Average pace · ${averagePace.toLocaleString(undefined, { maximumFractionDigits: 1 })} pages/day`,
+        }}
       />
     );
   }
 
   if (!isSpeedMode && !progressTimeline.isAvailable) {
     return (
-      <div className="rounded-md border bg-background/80 p-3">
+      <div className="rj-chart-surface">
         <p className="text-sm font-medium">Total pages needed</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Add the book&apos;s total pages to calculate progress percentages.
@@ -234,7 +244,7 @@ export default function ProgressOverTimeChart({
 
   if (!isSpeedMode && progressTimeline.points.length === 0) {
     return (
-      <div className="rounded-md border bg-background/80 p-3">
+      <div className="rj-chart-surface">
         <p className="text-sm font-medium">No reading log entries yet</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Log reading progress for this book to create the progress over time chart.
@@ -245,7 +255,7 @@ export default function ProgressOverTimeChart({
 
   if (isSpeedMode && maxSpeed <= 0) {
     return (
-      <div className="rounded-md border bg-background/80 p-3">
+      <div className="rj-chart-surface">
         <p className="text-sm font-medium">No speed data yet</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Add reading time to your progress entries to see reading speed over time.
@@ -255,7 +265,7 @@ export default function ProgressOverTimeChart({
   }
 
   return (
-    <div className={isSpeedMode ? "grid grid-cols-[4.5rem_1fr] gap-2" : "grid grid-cols-[2.5rem_1fr] gap-2"}>
+    <div {...motion} className="rj-chart-surface grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2">
       <div className="flex h-44 flex-col justify-between text-[10px] text-muted-foreground">
         {yAxisLabels.map((label) => (
           <span key={label}>{label}</span>
@@ -270,6 +280,7 @@ export default function ProgressOverTimeChart({
               <div className="border-t border-border/50" />
               <div className="border-t border-border/70" />
             </div>
+            {isSpeedMode && averageSpeed !== null && <ChartReferenceLine value={averageSpeed} max={yAxisMax} />}
 
             {pauseBands.map(({ key, startX, endX, segment }) => (
               <div
@@ -289,8 +300,8 @@ export default function ProgressOverTimeChart({
               </div>
             ))}
 
-            {activePoint && (
-              <ChartTooltip xPercent={activePoint.x} y={activePoint.y}>
+            {activePoint && activePosition && (
+              <ChartTooltip xPercent={activePosition.x} y={activePosition.y}>
                 {activePoint.mode === "progress" ? (
                   <>
                     {activePoint.isStart
@@ -308,7 +319,7 @@ export default function ProgressOverTimeChart({
             )}
 
             <svg
-              className="absolute inset-0 z-[2] overflow-visible"
+              className="rj-chart-line absolute inset-0 z-[2] overflow-visible"
               width="100%"
               height={chartHeight}
               viewBox={`0 0 100 ${chartHeight}`}
@@ -360,26 +371,28 @@ export default function ProgressOverTimeChart({
                     }`
                 : `${formatFullDayLabel(point.dayKey)}: ${formatPagesPerHour(point.value)}`;
 
+              const position = positionsByKey.get(point.key) ?? point;
               return (
                 <button
-                  key={`${point.dayKey}-${point.value}-${index}`}
+                  key={point.key}
                   type="button"
                   className={
                     showMarker
-                      ? "absolute z-[3] h-[clamp(0.4rem,0.65vw,0.55rem)] w-[clamp(0.4rem,0.65vw,0.55rem)] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                      ? "rj-chart-point absolute z-[3] h-[clamp(0.4rem,0.65vw,0.55rem)] w-[clamp(0.4rem,0.65vw,0.55rem)] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                       : "absolute z-[3] h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-transparent bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                   }
                   style={{
-                    left: `${point.x}%`,
-                    top: `${point.y}px`,
+                    left: `${position.x}%`,
+                    top: `${position.y}px`,
+                    animationDelay: `${Math.max(0, point.x) * 4}ms`,
                     borderColor: showMarker
                       ? "color-mix(in oklch, var(--muted) 20%, var(--background))"
                       : "transparent",
                   }}
-                  onMouseEnter={() => setActivePointIndex(index)}
-                  onMouseLeave={() => setActivePointIndex(null)}
-                  onFocus={() => setActivePointIndex(index)}
-                  onBlur={() => setActivePointIndex(null)}
+                  onMouseEnter={() => setActiveKey(point.key)}
+                  onMouseLeave={() => setActiveKey(null)}
+                  onFocus={() => setActiveKey(point.key)}
+                  onBlur={() => setActiveKey(null)}
                   aria-label={label}
                 />
               );
@@ -399,8 +412,11 @@ export default function ProgressOverTimeChart({
               return (
                 <span
                   key={`${point.dayKey}-label-${index}`}
-                  className="absolute w-16 -translate-x-1/2 text-center text-[10px] text-muted-foreground"
-                  style={{ left: `${x}%` }}
+                  className="absolute w-max max-w-16 whitespace-nowrap text-[10px] text-muted-foreground"
+                  style={{
+                    left: `${x}%`,
+                    transform: x === 0 ? undefined : x === 100 ? "translateX(-100%)" : "translateX(-50%)",
+                  }}
                 >
                   {shouldShow ? label : ""}
                 </span>
@@ -409,6 +425,11 @@ export default function ProgressOverTimeChart({
           </div>
         </div>
       </div>
+      {isSpeedMode && averageSpeed !== null && (
+        <div className="col-span-2">
+          <ChartReferenceLegend label={`Average speed · ${formatPagesPerHour(averageSpeed)}`} />
+        </div>
+      )}
     </div>
   );
 }

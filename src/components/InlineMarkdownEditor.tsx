@@ -3,7 +3,7 @@ import LinkExtension from "@tiptap/extension-link";
 import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { Bold, Heading, Italic, Link, List, ListOrdered, Quote } from "lucide-react";
+import { Bold, Heading, Italic, Link, Quote } from "lucide-react";
 import JournalEntryLinkPicker from "@/components/JournalEntryLinkPicker";
 import { Button } from "@/components/ui/button";
 import type { JournalLinkTarget } from "@/lib/journalLinks";
@@ -47,7 +47,7 @@ const InlineMarkdownEditor = forwardRef<InlineMarkdownEditorHandle, InlineMarkdo
   minHeightClassName = "min-h-32",
   className,
   autoFocus = false,
-  entryLinkTargets = [],
+  entryLinkTargets,
   onChange,
   onBlur,
 }, ref) {
@@ -165,12 +165,6 @@ const InlineMarkdownEditor = forwardRef<InlineMarkdownEditorHandle, InlineMarkdo
         </Button>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Quote" title="Quote" onMouseDown={(event) => event.preventDefault()} onClick={() => activeEditor.chain().focus().toggleBlockquote().run()}>
           <Quote className="h-4 w-4" />
-        </Button>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Bullet list" title="Bullet list" onMouseDown={(event) => event.preventDefault()} onClick={() => activeEditor.chain().focus().toggleBulletList().run()}>
-          <List className="h-4 w-4" />
-        </Button>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Numbered list" title="Numbered list" onMouseDown={(event) => event.preventDefault()} onClick={() => activeEditor.chain().focus().toggleOrderedList().run()}>
-          <ListOrdered className="h-4 w-4" />
         </Button>
         <JournalEntryLinkPicker
           open={entryLinkPickerOpen}

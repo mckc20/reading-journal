@@ -1,3 +1,4 @@
+import { SeriesCoverStack } from "@/components/redesign/SeriesCoverStack";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -83,6 +84,8 @@ import { createSeriesJournalEntryRecord, fetchAllSeriesJournalEntryRecords } fro
 import { createAuthorJournalEntryRecord, fetchAllAuthorJournalEntryRecords } from "@/lib/authorJournal";
 import { useSeries } from "@/hooks/useSeries";
 import { cn } from "@/lib/utils";
+import { bookJournalHref, entityJournalHref } from "@/lib/journalLinks";
+import { libraryAuthorFiltersPath } from "@/lib/libraryRedirects";
 import type {
   Book,
   AuthorJournalEntryRecord,
@@ -382,7 +385,6 @@ async function importAuthorPhotosForBookSnapshot({
 function attachmentImage(attachment: ChatAttachmentPayload): string | null {
   if (attachment.type === "book") return attachment.book.cover_url ?? null;
   if (attachment.type === "author") return attachment.author.photo_url ?? null;
-  if (attachment.type === "series") return attachment.series.cover_url ?? attachment.series.books[0]?.cover_url ?? null;
   return null;
 }
 
@@ -394,6 +396,11 @@ function attachmentSecondaryInfo(attachment: ChatAttachmentPayload): string | nu
 }
 
 function AttachmentThumbnail({ attachment }: { attachment: ChatAttachmentPayload }) {
+  if (attachment.type === "series") {
+    return <SeriesCoverStack books={attachment.series.books} fallback={{
+      title: attachment.series.name, cover_url: attachment.series.cover_url,
+    }} className="max-w-16 shrink-0" />;
+  }
   const image = attachmentImage(attachment);
   const Icon = attachment.type === "author" ? UserRound : attachment.type === "note" ? StickyNote : BookOpen;
   const isAuthor = attachment.type === "author";
@@ -408,6 +415,11 @@ function AttachmentThumbnail({ attachment }: { attachment: ChatAttachmentPayload
 }
 
 function AttachmentCardImage({ attachment }: { attachment: ChatAttachmentPayload }) {
+  if (attachment.type === "series") {
+    return <SeriesCoverStack books={attachment.series.books} fallback={{
+      title: attachment.series.name, cover_url: attachment.series.cover_url,
+    }} className="mx-auto max-w-36" />;
+  }
   const image = attachmentImage(attachment);
   const Icon = attachment.type === "author" ? UserRound : BookOpen;
   const isAuthor = attachment.type === "author";
@@ -1297,7 +1309,7 @@ export function GroupsManager() {
         {attachmentPicker && (
           <div
             ref={attachmentPickerRef}
-            className="absolute right-3 bottom-full left-3 z-40 mb-2 flex overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-[var(--shadow-popover)] sm:left-auto sm:w-[40rem]"
+            data-side="top" className="rj-menu-motion absolute right-3 bottom-full left-3 z-40 mb-2 flex overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-[var(--shadow-popover)] sm:left-auto sm:w-[40rem]"
             style={{ height: `min(${attachmentPickerHeight}px, calc(100dvh - 9rem))` }}
             onPointerDown={(event) => event.stopPropagation()}
           >
@@ -1805,7 +1817,7 @@ export function GroupsManager() {
       const matchingAuthor = authorRecords.find(
         (author) => author.id === attachment.author.id || author.name.trim().toLocaleLowerCase() === attachment.author.name.trim().toLocaleLowerCase(),
       );
-      return matchingAuthor ? `/authors/${encodeURIComponent(matchingAuthor.id)}` : "/authors";
+      return matchingAuthor ? `/authors/${encodeURIComponent(matchingAuthor.id)}` : libraryAuthorFiltersPath;
     }
 
     if (attachment.type === "series") {
@@ -1817,17 +1829,17 @@ export function GroupsManager() {
 
     if (attachment.note.source_type === "book") {
       const matchingBook = books.find((book) => book.id === attachment.note.source_id);
-      return matchingBook ? `/books/${matchingBook.id}/journal` : "/library";
+      return matchingBook ? bookJournalHref(matchingBook.id) : "/library";
     }
 
     if (attachment.note.source_type === "series") {
       const matchingSeries = librarySeries.find((series) => series.id === attachment.note.source_id);
-      return matchingSeries ? `/series/${matchingSeries.id}/journal` : "/library/series";
+      return matchingSeries ? entityJournalHref("series", matchingSeries.id) : "/library/series";
     }
 
     if (attachment.note.source_type === "author") {
       const matchingAuthor = authorRecords.find((author) => author.id === attachment.note.source_id);
-      return matchingAuthor ? `/authors/${encodeURIComponent(matchingAuthor.id)}/journal` : "/authors";
+      return matchingAuthor ? entityJournalHref("author", matchingAuthor.id) : libraryAuthorFiltersPath;
     }
 
     return "/library";
@@ -1839,10 +1851,10 @@ export function GroupsManager() {
 
     const messageId = noteImportMessage.id;
     const libraryHref = noteImportTargetKind === "book"
-      ? `/books/${noteImportTargetId}/journal`
+      ? bookJournalHref(noteImportTargetId)
       : noteImportTargetKind === "series"
-        ? `/series/${noteImportTargetId}/journal`
-        : `/authors/${encodeURIComponent(noteImportTargetId)}/journal`;
+        ? entityJournalHref("series", noteImportTargetId)
+        : entityJournalHref("author", noteImportTargetId);
     setAttachmentImporting(messageId, true);
 
     setSaving(true);
@@ -1963,7 +1975,7 @@ export function GroupsManager() {
 
       {messageActionMenu && actionMenuMessage && (
         <div
-          className="fixed z-50 w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-popover)]"
+          className="rj-menu-motion fixed z-50 w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-popover)]"
           style={{
             left: Math.min(messageActionMenu.x, window.innerWidth - 190),
             top: Math.min(messageActionMenu.y, window.innerHeight - 176),
@@ -2020,7 +2032,7 @@ export function GroupsManager() {
 
       <div
         ref={messagesLayoutRef}
-        className="grid h-[calc(100svh-8rem)] min-h-0 overflow-hidden lg:h-[calc(100svh-4rem)] lg:grid-cols-[var(--chat-list-width)_var(--panel-resize-handle-width)_minmax(0,1fr)]"
+        className="grid h-[calc(100svh-var(--app-header-height)-var(--app-bottom-nav-space))] min-h-0 overflow-hidden lg:grid-cols-[var(--chat-list-width)_var(--panel-resize-handle-width)_minmax(0,1fr)]"
         style={{
           "--chat-list-width": `${panelWidths.chats}px`,
           "--panel-resize-handle-width": `${PANEL_RESIZE_HANDLE_WIDTH}px`,
@@ -2399,7 +2411,7 @@ export function GroupsManager() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add journal entry to library</DialogTitle>
-            <DialogDescription>Choose where this shared entry should be saved.</DialogDescription>
+            <DialogDescription className="sr-only">Choose where this shared entry should be saved.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2">

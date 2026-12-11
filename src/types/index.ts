@@ -1,3 +1,5 @@
+import type { ColorTheme } from "../lib/colorThemes";
+
 export type BookStatus =
   | "Wishlist"
   | "To Read"
@@ -109,65 +111,53 @@ export interface BookPausePeriod {
   created_at: string;
 }
 
-export type BookUpdate = Partial<Omit<Book, "id" | "user_id" | "created_at">>;
+type NullableBookField = "current_page" | "total_pages" | "date_started" | "date_finished"
+  | "language" | "source" | "format" | "isbn" | "series_id" | "volume_number";
+
+export type BookUpdate = Partial<Omit<Book, "id" | "user_id" | "created_at" | NullableBookField>> &
+  { [Field in NullableBookField]?: Book[Field] | null };
 
 export type JournalEntryLabel = "quote" | "review" | "note";
 
-export interface BookJournalEntryRecord {
+interface ManualJournalEntryFields {
   id: string;
   public_id?: string;
   user_id: string;
+  parent_entry_id?: string | null;
+  label: JournalEntryLabel;
+  attribution?: string | null;
+  content: string;
+  tags?: string[] | null;
+  page_start?: number | null;
+  is_favorite: boolean;
+  entry_date: string;
+  created_at: string;
+  updated_at: string;
+  media?: JournalEntryMediaItem[];
+}
+
+export interface BookJournalEntryRecord extends ManualJournalEntryFields {
   book_id: string;
-  parent_entry_id?: string | null;
-  label: JournalEntryLabel;
-  attribution?: string | null;
-  content: string;
-  tags?: string[] | null;
-  page_start?: number | null;
-  is_favorite: boolean;
-  entry_date: string;
-  created_at: string;
-  updated_at: string;
-  media?: JournalEntryMediaItem[];
 }
 
-export interface SeriesJournalEntryRecord {
-  id: string;
-  public_id?: string;
-  user_id: string;
+export interface SeriesJournalEntryRecord extends ManualJournalEntryFields {
   series_id: string;
-  parent_entry_id?: string | null;
-  label: JournalEntryLabel;
-  attribution?: string | null;
-  content: string;
-  tags?: string[] | null;
-  page_start?: number | null;
-  is_favorite: boolean;
-  entry_date: string;
-  created_at: string;
-  updated_at: string;
-  media?: JournalEntryMediaItem[];
 }
 
-export interface AuthorJournalEntryRecord {
-  id: string;
-  public_id?: string;
-  user_id: string;
+export interface AuthorJournalEntryRecord extends ManualJournalEntryFields {
   author_id: string;
-  parent_entry_id?: string | null;
-  label: JournalEntryLabel;
-  attribution?: string | null;
-  content: string;
-  tags?: string[] | null;
-  page_start?: number | null;
-  is_favorite: boolean;
-  entry_date: string;
-  created_at: string;
-  updated_at: string;
-  media?: JournalEntryMediaItem[];
 }
+
+export type StandaloneJournalEntryRecord = ManualJournalEntryFields;
+
+export type ManualJournalEntryRecord =
+  | BookJournalEntryRecord
+  | SeriesJournalEntryRecord
+  | AuthorJournalEntryRecord
+  | StandaloneJournalEntryRecord;
 
 export type JournalEntityType = "Book" | "Series" | "Author";
+export type JournalScopeType = JournalEntityType | "Standalone";
 
 export type JournalEntryType =
   | "note"
@@ -184,6 +174,7 @@ export type JournalEntrySource =
   | "book_note"
   | "series_note"
   | "author_note"
+  | "standalone_note"
   | "generated_book_event";
 
 export type ManualJournalEntrySource = Exclude<JournalEntrySource, "generated_book_event">;
@@ -220,7 +211,7 @@ export interface JournalEntryMediaItem extends JournalEntryMedia {
 
 export interface JournalEntry {
   id: string;
-  entityType: JournalEntityType;
+  entityType: JournalScopeType;
   entityId: string;
   type: JournalEntryType;
   source: JournalEntrySource;
@@ -232,7 +223,7 @@ export interface JournalEntry {
 export interface JournalEntryVisibility {
   id: string;
   user_id: string;
-  entity_type: JournalEntityType;
+  entity_type: JournalScopeType;
   entity_id: string;
   source: JournalEntrySource;
   source_id: string;
@@ -240,13 +231,22 @@ export interface JournalEntryVisibility {
   created_at: string;
 }
 
+export type ReadingActivityKind = "progress_update" | "session";
+export type ReadingLogKind = "legacy" | ReadingActivityKind;
+
 export interface ReadingLog {
   id: string;
   book_id: string;
   user_id: string;
   current_page: number;
-  reading_time_minutes?: number;
+  reading_time_minutes?: number | null;
   logged_at: string;
+  kind?: ReadingLogKind;
+  starting_page?: number | null;
+  local_day?: string | null;
+  time_zone?: string | null;
+  window_started_at?: string | null;
+  session_started_at?: string | null;
 }
 
 export interface Profile {
@@ -276,6 +276,7 @@ export type DensityPreference = "comfortable" | "compact" | "spacious";
 
 export interface AppearanceSettings {
   theme: SettingsTheme;
+  color_theme: ColorTheme;
   accent_color: AccentColor;
   compact_mode: boolean;
   reduced_animations: boolean;

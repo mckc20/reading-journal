@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { MessageCircle, X } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { CommentsPanel, type CommentAuthor, type PostComment } from './CommentsPanel';
@@ -56,14 +56,14 @@ export function CommentsDialog({ post, comments, currentUser, onAddComment, init
       className="rj-redesign rj-comments-dialog"
       data-expanded={expanded}
       overlayClassName="rj-comments-overlay"
-      showCloseButton={false}
+      closeDisabled={saving}
+      closeLabel="Close comments"
       onOpenAutoFocus={event => { event.preventDefault(); titleRef.current?.focus(); }}
       onCloseAutoFocus={event => { if (returnFocusTo) { event.preventDefault(); returnFocusTo.focus(); } }}
       onEscapeKeyDown={event => { if (saving) event.preventDefault(); }}
       onPointerDownOutside={event => { if (saving) event.preventDefault(); }}
     >
       <DialogDescription className="sr-only">Comments on {post.author}’s post about {post.book.title}. Write a comment and press Enter or Post comment to submit. On mobile, drag the handle up to expand or down to close. Focus the handle and press Arrow Up to expand, or activate it to close.</DialogDescription>
-      <Button type="button" variant="ghost" size="icon-lg" className="rj-comments-close" aria-label="Close comments" disabled={saving} onClick={() => void dismiss()}><X aria-hidden="true" /></Button>
       <CommentsPanel comments={comments} currentUser={currentUser} onAddComment={onAddComment} onSavingChange={setSaving} title={<DialogTitle ref={titleRef} tabIndex={-1}>Comments</DialogTitle>} handle={<button
         type="button" className="rj-comments-drag-handle" aria-label="Close comments; drag up to expand or down to close" disabled={saving}
         onKeyDown={event => {

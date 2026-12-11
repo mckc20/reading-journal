@@ -134,9 +134,7 @@ export default function AddChatDialog({ open, onOpenChange, onCreated }: AddChat
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto pb-24 sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Add Chat</DialogTitle>
-          <DialogDescription>
-            Choose one person for a direct chat or several people for a group chat.
-          </DialogDescription>
+          <DialogDescription className="sr-only">Choose one person for a direct chat or several people for a group chat.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

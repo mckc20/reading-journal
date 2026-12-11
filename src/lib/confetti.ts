@@ -6,7 +6,7 @@ export function notifyBookFinished(bookId: string) {
   window.dispatchEvent(new CustomEvent<{ bookId: string }>(BOOK_FINISHED_EVENT, { detail: { bookId } }));
 }
 
-export function launchBookFinishedConfetti() {
+export function launchReadingConfetti() {
   const commonOptions = {
     disableForReducedMotion: true,
     origin: { y: 0.7 },
