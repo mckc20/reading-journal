@@ -182,7 +182,7 @@ export default function ReadingProgressPanel({
       {remainingPages > 0 && !isSession && (
         <>
           {isChangingDate && (
-            <fieldset className="space-y-2">
+            <fieldset className="min-w-0 space-y-2">
               <legend className="rj-picker-label">Date and time</legend>
               <div className="grid grid-cols-2 gap-3">
                 <div className="min-w-0 space-y-1.5">
