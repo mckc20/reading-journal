@@ -1,5 +1,5 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import { useMemo, useRef, type ReactNode } from "react";
-import { AppHeading } from "@/components/design";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { GoalDetailsCard, PlanDetailsCard } from "@/components/reading-commitments/CommitmentDetails";
 import { GoalDialog } from "@/components/reading-commitments/GoalDialog";
@@ -13,7 +13,7 @@ import { getPlanCards } from "@/lib/readingCommitmentCards";
 import { getGoalProgress, type ReadingGoal, type ReadingPlan } from "@/lib/readingCommitments";
 import type { Book, Series } from "@/types";
 
-const commitmentGrid = "grid gap-4 md:grid-cols-2";
+const commitmentGrid = "grid gap-4 @min-[36rem]:grid-cols-2";
 
 function PastCommitments({ label, children, initiallyOpen = false }: { label: string; children: ReactNode; initiallyOpen?: boolean }) {
   return (
@@ -42,7 +42,7 @@ function GoalsSection({ goals, books, today }: { goals: ReadingGoal[]; books: Bo
     <section aria-labelledby="reading-goals-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="reading-goals-heading" ref={heading} tabIndex={-1} className="font-heading text-2xl">Goals</h2>
-        <GoalDialog trigger={<Button className="min-h-11">Add goal</Button>} />
+        <GoalDialog trigger={<Button className="min-h-11 rounded-full px-4">Add goal</Button>} />
       </div>
       {current.length ? <ul className={commitmentGrid}>{current.map(renderItem)}</ul>
         : <p className="text-muted-foreground">{goals.length ? "No active or upcoming goals." : "Set a target for how many books you want to finish in a period."}</p>}
@@ -67,7 +67,7 @@ function PlansSection({ plans, books, series, today }: { plans: ReadingPlan[]; b
     <section aria-labelledby="reading-plans-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="reading-plans-heading" ref={heading} tabIndex={-1} className="font-heading text-2xl">Plans</h2>
-        <PlanDialog books={books} series={series} trigger={<Button className="min-h-11">Add plan</Button>} />
+        <PlanDialog books={books} series={series} trigger={<Button className="min-h-11 rounded-full px-4">Add plan</Button>} />
       </div>
       {current.length ? <ul className={commitmentGrid}>{current.map(renderItem)}</ul>
         : <p className="text-muted-foreground">{plans.length ? "No open plans." : "Set a date to start or finish a book or series, or to reach a point in a book."}</p>}
@@ -76,7 +76,7 @@ function PlansSection({ plans, books, series, today }: { plans: ReadingPlan[]; b
   );
 }
 
-function GoalsPlansContent({ userId }: { userId: string }) {
+function GoalsPlansContent({ userId, embedded }: { userId: string; embedded: boolean }) {
   const { data, error, reload } = useReadingCommitments(userId);
   const { books, loading: booksLoading, error: booksError, reload: reloadBooks } = useBooksContext();
   const library = useMemo(() => books.filter(book => book.user_id === userId), [books, userId]);
@@ -89,8 +89,8 @@ function GoalsPlansContent({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-8">
-      <AppHeading level={1} as="h1" className="text-[1.625rem] sm:text-3xl">Goals &amp; Plans</AppHeading>
+    <div className="@container mx-auto w-full max-w-4xl space-y-8">
+      {!embedded && <PageHeader title="Goals &amp; Plans" />}
       {failed ? <div role="alert" className="space-y-3">
         <p>{error ? "Could not load your goals and plans." : "Could not load your library."}</p>
         <Button onClick={retry}>Try again</Button>
@@ -103,7 +103,7 @@ function GoalsPlansContent({ userId }: { userId: string }) {
   );
 }
 
-export default function GoalsPlans() {
+export default function GoalsPlans({ embedded = false }: { embedded?: boolean } = {}) {
   const { user } = useAuth();
-  return user ? <GoalsPlansContent key={user.id} userId={user.id} /> : null;
+  return user ? <GoalsPlansContent key={user.id} userId={user.id} embedded={embedded} /> : null;
 }

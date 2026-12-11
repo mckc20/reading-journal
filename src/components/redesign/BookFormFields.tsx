@@ -48,42 +48,76 @@ interface BookFormTagFieldProps {
   catalogOnly?: boolean;
 }
 
-export function BookFormTagField({ kind, query, selected, options, onQueryChange, onAdd, onRemove, error, catalogOnly }: BookFormTagFieldProps) {
-  const id = useId();
+export function BookFormTagField({ kind, catalogOnly, ...props }: BookFormTagFieldProps) {
   const author = kind === 'authors';
-  const item = author ? 'author' : 'genre';
-  const showHint = !author && !catalogOnly;
+  return (
+    <BookFormSuggestionField
+      {...props}
+      name={kind}
+      label={author ? 'Author' : 'Genres'}
+      itemLabel={author ? 'author' : 'genre'}
+      placeholder={catalogOnly ? 'Search genres' : `Choose or type ${author ? 'an author' : 'a genre'}`}
+      required={author}
+      hint={!author && !catalogOnly ? 'Add genres to organize this book.' : undefined}
+    />
+  );
+}
+
+export function BookFormSuggestionField({
+  label, itemLabel, name, placeholder, query, selected, options,
+  onQueryChange, onAdd, onRemove, error, hint, required, disabled, addDisabled, showAddButton = true,
+}: Omit<BookFormTagFieldProps, 'kind' | 'catalogOnly'> & {
+  label: string;
+  itemLabel: string;
+  name?: string;
+  placeholder: string;
+  hint?: string;
+  required?: boolean;
+  disabled?: boolean;
+  addDisabled?: boolean;
+  showAddButton?: boolean;
+}) {
+  const id = useId();
   const chosen = new Set(selected.map(value => value.label.toLocaleLowerCase()));
   const suggestions = query.trim().length >= 2
     ? options.filter(option => !chosen.has(option.toLocaleLowerCase()))
     : [];
+  const cannotAdd = Boolean(disabled || addDisabled || !query.trim());
+
   return (
     <div className="rj-book-form-field">
-      {author ? <RequiredBookFieldLabel htmlFor={id} text="Author" /> : <Label htmlFor={id}>Genres</Label>}
+      {required ? <RequiredBookFieldLabel htmlFor={id} text={label} /> : <Label htmlFor={id}>{label}</Label>}
       <div className="rj-book-tags">
         {selected.map(({ id: value, label }) => (
           <span key={value}>
             {label}
-            <button type="button" aria-label={`Remove ${item} ${label}`} onClick={() => onRemove(value)}>
+            <button type="button" aria-label={`Remove ${itemLabel} ${label}`} disabled={disabled} onClick={() => onRemove(value)}>
               <X size={14} aria-hidden="true" />
             </button>
           </span>
         ))}
       </div>
       <div className="rj-book-tag-input">
-        <Input id={id} name={kind} list={`${id}-options`} value={query} autoComplete="off"
-          placeholder={catalogOnly ? 'Search genres' : `Choose or type ${author ? 'an' : 'a'} ${item}`}
+        <Input id={id} name={name} list={suggestions.length ? `${id}-options` : undefined} value={query} autoComplete="off"
+          placeholder={placeholder} disabled={disabled} enterKeyHint={showAddButton ? undefined : "done"}
           onChange={event => onQueryChange(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); onAdd(); } }}
-          aria-required={author} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : showHint ? `${id}-hint` : undefined} />
-        <Button type="button" variant="outline" aria-label={`Add ${item}`} disabled={!query.trim()} onClick={onAdd}>
-          <Plus aria-hidden="true" />Add
-        </Button>
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              if (!cannotAdd) onAdd();
+            }
+          }}
+          aria-required={required} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined} />
+        {showAddButton && (
+          <Button type="button" variant="outline" aria-label={`Add ${itemLabel}`} disabled={cannotAdd} onClick={onAdd}>
+            <Plus aria-hidden="true" />Add
+          </Button>
+        )}
       </div>
       <datalist id={`${id}-options`}>
         {suggestions.map(option => <option key={option} value={option} />)}
       </datalist>
-      {showHint && <p id={`${id}-hint`} className="rj-book-form-hint">Add genres to organize this book.</p>}
+      {hint && <p id={`${id}-hint`} className="rj-book-form-hint">{hint}</p>}
       {error && <p id={`${id}-error`} className="rj-book-form-error" role="alert">{error}</p>}
     </div>
   );

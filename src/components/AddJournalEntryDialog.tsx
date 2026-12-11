@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/sortable";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useForm, Controller } from "react-hook-form";
-import { ImagePlus, NotebookPen, PlusCircle, X } from "lucide-react";
+import { ImagePlus, NotebookPen } from "lucide-react";
 import { CreationDialogContent } from "@/components/redesign/CreationDialogContent";
 import { FormRadioOptions } from "@/components/redesign/FormRadioOptions";
 import { Dialog } from "@/components/ui/dialog";
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import SaveCancelBar from "@/components/SaveCancelBar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TagEntryChip, TagEntryInput } from "@/components/ui/tag-entry";
 import InlineMarkdownEditor from "@/components/InlineMarkdownEditor";
 import { JournalEntryTargetPicker, type JournalEntryTarget } from "@/components/JournalEntryTargetPicker";
 import MarkdownEditor from "@/components/MarkdownEditor";
@@ -899,38 +900,26 @@ export function JournalEntryForm({
                         <Label htmlFor={tagInputId} className="text-xs">Tags</Label>
                         <div className="flex flex-wrap items-center gap-2">
                           {tags.map((tag) => (
-                            <span key={tag} className="inline-flex items-center gap-1 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium">
-                              {tag}
-                              <button type="button" aria-label={`Remove ${tag}`} onClick={() => removeTag(tag)}>
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
+                            <TagEntryChip key={tag} text={tag} onRemove={() => removeTag(tag)} />
                           ))}
-                          <div className="flex items-center gap-1 rounded-full border bg-background px-2 py-1">
-                            <button type="button" aria-label="Add tag" disabled={!tagDraft.trim()}
-                              className="shrink-0 rounded-full p-1 text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-                              onClick={() => addTag(tagDraft)}>
-                              <PlusCircle className="size-4" aria-hidden="true" />
-                            </button>
-                            <Input
-                              {...register("tagDraft")}
-                              id={tagInputId}
-                              list={tagSuggestions.length ? `${tagInputId}-options` : undefined}
-                              autoComplete="off"
-                              placeholder="Add tag"
-                              className="h-6 w-24 border-0 bg-transparent p-0 text-base shadow-none focus-visible:ring-0 md:text-xs"
-                              onKeyDown={(event) => {
+                          <TagEntryInput
+                            input={{
+                              ...register("tagDraft"),
+                              id: tagInputId,
+                              placeholder: "Add tag",
+                              onKeyDown: (event) => {
                                 if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                                   event.preventDefault();
                                   addTag(event.currentTarget.value);
                                 }
-                              }}
-                            />
-                          </div>
+                              },
+                            }}
+                            suggestions={tagSuggestions}
+                            addLabel="Add tag"
+                            addDisabled={!tagDraft.trim()}
+                            onAdd={() => addTag(tagDraft)}
+                          />
                         </div>
-                        <datalist id={`${tagInputId}-options`}>
-                          {tagSuggestions.map((tag) => <option key={tag} value={tag} />)}
-                        </datalist>
                       </div>
                     )}
                   </div>

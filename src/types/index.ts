@@ -249,7 +249,32 @@ export interface ReadingLog {
   session_started_at?: string | null;
 }
 
-export interface Profile {
+export interface ProfileFavorites {
+  favorite_author_id?: string | null;
+  favorite_author_name?: string | null;
+  favorite_series_id?: string | null;
+  favorite_series_name?: string | null;
+  favorite_genre_id?: string | null;
+  favorite_genre_name?: string | null;
+  favorite_book_id?: string | null;
+  favorite_book_name?: string | null;
+}
+
+export interface ProfileFavoriteStats {
+  author?: string | null;
+  series?: string | null;
+  genre?: string | null;
+  book?: string | null;
+  author_photo_url?: string | null;
+  series_cover_url?: string | null;
+  book_cover_url?: string | null;
+  genre_slug?: string | null;
+  book_authors?: string[] | null;
+  series_authors?: string[] | null;
+  series_book_cover_urls?: string[] | null;
+}
+
+export interface Profile extends ProfileFavorites {
   id: string;
   display_name?: string;
   username?: string;
@@ -347,6 +372,7 @@ export interface NotificationSettings {
 }
 
 export interface PrivacySettings {
+  share_favorite_stats: boolean;
   private_account: boolean;
   show_reading_activity: boolean;
   show_reading_statistics_publicly: boolean;

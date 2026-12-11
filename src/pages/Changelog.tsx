@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import { Clock3, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AppHeading, HeadingDescription } from "@/components/design";
@@ -73,11 +74,12 @@ function ChangelogEntryCard({
   );
 }
 
-export default function Changelog() {
+export default function Changelog({ onOpenAbout }: { onOpenAbout?: () => void } = {}) {
   const entries = getChangelogEntries();
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
+      {!onOpenAbout && <PageHeader title="Changelog" />}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-3">
           <div className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
@@ -85,15 +87,19 @@ export default function Changelog() {
             Changelog
           </div>
           <div className="space-y-2">
-            <AppHeading level={1} info="This archive keeps the important releases, feature drops, and notable fixes in reverse chronological order. Very small maintenance changes are intentionally left out.">
+            <AppHeading level={onOpenAbout ? 1 : 2} info="This archive keeps the important releases, feature drops, and notable fixes in reverse chronological order. Very small maintenance changes are intentionally left out.">
               Notable updates over time
             </AppHeading>
           </div>
         </div>
 
-        <Button asChild variant="outline" className="sm:self-start">
-          <Link to="/settings/about">Open settings</Link>
-        </Button>
+        {onOpenAbout ? (
+          <Button type="button" variant="outline" className="sm:self-start" onClick={onOpenAbout}>Back to About</Button>
+        ) : (
+          <Button asChild variant="outline" className="sm:self-start">
+            <Link to="/settings">Open settings</Link>
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4">

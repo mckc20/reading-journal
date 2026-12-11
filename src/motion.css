@@ -124,7 +124,7 @@
   [data-chart-motion="ready"] .rj-chart-point { animation: rj-chart-mark-in 180ms ease-out var(--chart-delay, 0ms) both; }
   [data-chart-motion="ready"] .rj-chart-distribution { animation: rj-chart-distribution-in 480ms cubic-bezier(.2, .75, .25, 1) both; transform-origin: center; }
   [data-chart-motion] .rj-chart-point:focus-visible,
-  [data-chart-motion]:focus-within :is(.rj-chart-line, .rj-chart-distribution),
+  [data-chart-motion]:focus-within .rj-chart-distribution,
   [data-chart-motion] :focus-visible > .rj-chart-bar {
     animation: none;
     opacity: 1;

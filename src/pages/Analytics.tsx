@@ -1,3 +1,5 @@
+import { StatCard } from "@/components/design/IllustratedStatCard";
+import { PageHeader } from "@/components/design/PageHeader";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -13,37 +15,36 @@ import {
   Trophy,
 } from "lucide-react";
 
-import ReadingHeatmap from "@/components/ReadingHeatmap";
+import { ChartSection, ChartYearNavigation } from "@/components/design/ChartSection";
+import ReadingActivityChart from "@/components/ReadingActivityChart";
 import {
   AppHeading,
-  StatCard as SharedStatCard,
   VerticalBarChart,
 } from "@/components/design";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Button } from "@/components/ui/button";
 import { useBooksContext } from "@/context/BooksContext";
-import { useSeries } from "@/hooks/useSeries";
 import {
   buildAnalyticsDashboardData,
   type AnalyticsDashboardData,
   type TimeBucket,
 } from "@/lib/analyticsDashboard";
+import { estimateChartReadingTime } from "@/lib/chartReadingTime";
 import { fetchReadingLogs } from "@/lib/books";
+import { parseLocalDateOnly } from "@/lib/bookAnalytics";
 import { calculateReadingHabits } from "@/lib/readingHabits";
-import type { Book, ReadingLog, Series } from "@/types";
+import type { Book, ReadingLog } from "@/types";
 
 type MonthlyTrendMetric = "books" | "pages" | "minutes";
-type AnalyticsCategory = "author" | "genre" | "series" | "book";
+type AnalyticsCategory = "genre" | "book";
 
 function getAnalyticsCategoryTitle(category: AnalyticsCategory): string {
-  if (category === "author") return "Author Analytics";
   if (category === "genre") return "Genre Analytics";
-  if (category === "series") return "Series Analytics";
   return "Book Analytics";
 }
 
 function parseAnalyticsCategory(value?: string): AnalyticsCategory | null {
-  if (value === "author" || value === "genre" || value === "series" || value === "book") return value;
+  if (value === "genre" || value === "book") return value;
   return null;
 }
 
@@ -58,7 +59,7 @@ function getHabitsRangeIso(): { startIso: string; endIso: string } {
 }
 
 function formatNumber(value: number): string {
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat("en", { maximumFractionDigits: 0 }).format(value);
 }
 
 function formatReadingTime(totalMinutes: number | null): string {
@@ -76,13 +77,62 @@ function formatSpeed(value: number | null): string {
   return `${value.toFixed(1)} pages/hour`;
 }
 
-function formatChartValue(value: number, unit: "books" | "pages" | "minutes" | "hours" | "speed" | "days"): string {
-  if (unit === "books") return `${formatNumber(value)} book${Math.round(value) === 1 ? "" : "s"}`;
-  if (unit === "days") return `${formatNumber(value)} day${Math.round(value) === 1 ? "" : "s"}`;
-  if (unit === "pages") return `${formatNumber(value)} pages`;
-  if (unit === "minutes") return formatReadingTime(value);
-  if (unit === "hours") return `${value.toFixed(value >= 10 ? 0 : 1)}h`;
-  return `${value.toFixed(1)} pages/hour`;
+function formatDurationWords(totalMinutes: number): string {
+  const rounded = Math.round(totalMinutes);
+  const days = Math.floor(rounded / 1440);
+  const hours = Math.floor(rounded % 1440 / 60);
+  const minutes = rounded % 60;
+  const unit = (value: number, name: "day" | "hour" | "minute") => new Intl.NumberFormat("en", {
+    style: "unit", unit: name, unitDisplay: "long",
+  }).format(value);
+
+  if (days > 0) return hours > 0 ? `${unit(days, "day")} and ${unit(hours, "hour")}` : unit(days, "day");
+  if (hours > 0) return minutes > 0 ? `${unit(hours, "hour")} and ${unit(minutes, "minute")}` : unit(hours, "hour");
+  return minutes > 0 ? unit(minutes, "minute") : "less than a minute";
+}
+
+// City of Vienna's archived Hauptbücherei video reports approximately 316,000 books.
+const hauptbuechereiBooks = 316_000;
+
+interface ComparisonBook {
+  id: string;
+  title: string;
+  pages: number;
+  rating: number;
+}
+
+function getComparisonBooks(books: Book[]) {
+  const ratedBooks = books.flatMap<ComparisonBook>((book) => {
+    const { id, title, total_pages: pages, rating } = book;
+    if (!pages || !Number.isFinite(pages) || pages <= 0 || !rating || rating < 4) return [];
+    return [{ id, title, pages, rating }];
+  });
+  const byLength = ratedBooks.sort((a, b) => b.pages - a.pages || b.rating - a.rating || a.title.localeCompare(b.title));
+  const longBook = byLength[0];
+  const shortBook = byLength.reduce<ComparisonBook | undefined>((shortest, book) => {
+    if (book.id === longBook?.id) return shortest;
+    return !shortest || book.pages < shortest.pages ? book : shortest;
+  }, undefined);
+  return { longBook, shortBook };
+}
+
+function getBooksComparison(books: number): string | undefined {
+  if (books <= 0) return;
+  const share = (books / hauptbuechereiBooks).toLocaleString("en", {
+    style: "percent", maximumSignificantDigits: 2,
+  });
+  return `That’s about ${share} of the books in Vienna’s Hauptbücherei.`;
+}
+
+function getPagesComparison(pages: number, book: ComparisonBook | undefined): React.ReactNode {
+  if (pages <= 0 || !book) return;
+  const equivalent = pages / book.pages;
+  if (equivalent < 1) {
+    const share = equivalent.toLocaleString("en", { style: "percent", maximumSignificantDigits: 2 });
+    return <>That’s about {share} of <em>{book.title}</em>.</>;
+  }
+  const count = equivalent.toLocaleString("en", { maximumFractionDigits: 1 });
+  return <>That’s like reading <em>{book.title}</em> {count === "1" ? "once" : `${count} times`}.</>;
 }
 
 function getBookSubtitle(book?: Book): string | null {
@@ -110,36 +160,6 @@ function Section({
   );
 }
 
-function StatCard({
-  label,
-  value,
-  detail,
-  icon: Icon,
-  compact = false,
-  onClick,
-  active = false,
-}: {
-  label: string;
-  value: React.ReactNode;
-  detail?: string;
-  icon: React.ComponentType<{ className?: string }>;
-  compact?: boolean;
-  onClick?: () => void;
-  active?: boolean;
-}) {
-  return (
-    <SharedStatCard
-      label={label}
-      value={value}
-      detail={detail}
-      icon={Icon}
-      onClick={onClick}
-      active={active}
-      className={compact ? undefined : "p-3"}
-    />
-  );
-}
-
 function DetailSection({
   title,
   children,
@@ -155,46 +175,17 @@ function DetailSection({
   );
 }
 
-function monthlyChartData(data: TimeBucket[]) {
-  const monthLabel = new Intl.DateTimeFormat(undefined, { month: "short" });
-  return data.map((point) => {
-    const [year, month] = point.key.split("-").map(Number);
-    return { ...point, mobileAxisLabel: monthLabel.format(new Date(year, month - 1, 1)) };
-  });
-}
+function monthlyChartData(data: (TimeBucket & { displayValue?: string })[], year: number) {
+  const values = new Map(data.map((point) => [point.key, point]));
+  const monthLabel = new Intl.DateTimeFormat("en", { month: "short" });
+  const fullLabel = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
 
-function SimpleBarChart({
-  title,
-  data,
-  unit,
-  action,
-  highlightKey,
-  showAllXLabels = false,
-}: {
-  title: string;
-  data: TimeBucket[];
-  unit: "books" | "pages" | "minutes" | "speed" | "days";
-  action?: React.ReactNode;
-  highlightKey?: string | null;
-  showAllXLabels?: boolean;
-}) {
-  return (
-    <VerticalBarChart
-      title={title}
-      data={monthlyChartData(data)}
-      formatValue={(value) =>
-        unit === "minutes"
-          ? formatChartValue(value, "minutes")
-          : unit === "speed"
-            ? value.toFixed(1)
-            : formatNumber(Math.round(value))
-      }
-      action={action}
-      highlightKey={highlightKey}
-      showAllXLabels={showAllXLabels}
-      showEmptySeries={unit === "books"}
-    />
-  );
+  return Array.from({ length: 12 }, (_, month) => {
+    const date = new Date(year, month, 1);
+    const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+    const axisLabel = monthLabel.format(date);
+    return { key, label: fullLabel.format(date), axisLabel, value: values.get(key)?.value ?? 0, displayValue: values.get(key)?.displayValue };
+  });
 }
 
 function RankedList({ items, empty }: { items: Array<{ label: string; value: string }>; empty: string }) {
@@ -214,90 +205,6 @@ function RankedList({ items, empty }: { items: Array<{ label: string; value: str
         </li>
       ))}
     </ol>
-  );
-}
-
-function DetailStat({ label, value, detail }: { label: string; value: string; detail?: string }) {
-  return <SharedStatCard label={label} value={value} detail={detail} />;
-}
-
-function formatRating(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return "No data";
-  return `${value.toFixed(1)} / 5`;
-}
-
-function average(values: number[]): number | null {
-  if (values.length === 0) return null;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function getFavoriteSeries(books: Book[], series: Series[]) {
-  const seriesById = new Map(series.map((entry) => [entry.id, entry]));
-  const booksBySeries = new Map<string, Book[]>();
-
-  for (const book of books) {
-    if (!book.series_id) continue;
-    const list = booksBySeries.get(book.series_id) ?? [];
-    list.push(book);
-    booksBySeries.set(book.series_id, list);
-  }
-
-  const seriesStats = [...booksBySeries.entries()]
-    .map(([seriesId, seriesBooks]) => {
-      const knownSeries = seriesById.get(seriesId);
-      const pagesRead = seriesBooks
-        .filter((book) => book.status === "Finished")
-        .reduce((sum, book) => sum + Math.max(0, book.total_pages ?? 0), 0);
-      const ratings = seriesBooks
-        .map((book) => book.rating)
-        .filter((rating): rating is number => typeof rating === "number");
-      const averageRating = average(ratings);
-
-      return {
-        id: seriesId,
-        name: knownSeries?.name ?? "Unknown series",
-        totalBooks: seriesBooks.length,
-        pagesRead,
-        averageRating,
-      };
-    })
-    .sort((left, right) => {
-      if (right.totalBooks !== left.totalBooks) return right.totalBooks - left.totalBooks;
-      return left.name.localeCompare(right.name);
-    });
-
-  return seriesStats
-    .filter((entry) => entry.averageRating !== null)
-    .sort((left, right) => {
-      if ((right.averageRating ?? 0) !== (left.averageRating ?? 0)) return (right.averageRating ?? 0) - (left.averageRating ?? 0);
-      return right.pagesRead - left.pagesRead;
-    })[0] ?? null;
-}
-
-function AuthorSeriesSummary({
-  favoriteAuthor,
-  books,
-  series,
-  loading,
-  error,
-}: {
-  favoriteAuthor: string | null;
-  books: Book[];
-  series: Series[];
-  loading: boolean;
-  error: string | null;
-}) {
-  const favoriteSeries = useMemo(() => getFavoriteSeries(books, series), [books, series]);
-
-  return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <DetailStat label="Favorite Author" value={favoriteAuthor ?? "No data"} />
-        <DetailStat label="Favorite Series" value={loading ? "Loading…" : error ? "Unavailable"
-          : favoriteSeries ? `${favoriteSeries.name} · ${formatRating(favoriteSeries.averageRating)}` : "No data"} />
-      </div>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-    </div>
   );
 }
 
@@ -334,35 +241,52 @@ function GenreAnalyticsContent({
 function BookAnalyticsContent({
   analytics,
   habits,
+  books,
 }: {
   analytics: AnalyticsDashboardData;
   habits: ReturnType<typeof calculateReadingHabits>;
+  books: Book[];
 }) {
+  const weeks = 52;
+  const today = new Date();
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (weeks * 7 - 1));
+  const finishedInRange = books.filter((book) => {
+    if (book.status !== "Finished") return false;
+    const finished = parseLocalDateOnly(book.date_finished);
+    return finished && finished >= start && finished <= today;
+  }).length;
+  const booksPerWeek = (finishedInRange / weeks).toLocaleString("en", { maximumFractionDigits: 2 });
+
   return (
-    <div className="space-y-4">
-      <DetailSection title="Insights">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="Usual Reading Hour"
-            value={habits.usualTime.dominantHourLabel ?? "No data"}
-            icon={Clock}
-            compact
-          />
-          <StatCard
-            label="Day of Week You Read Most"
-            value={analytics.insights.mostReadWeekday ?? "No data"}
-            icon={CalendarDays}
-            compact
-          />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <HallOfFameCard label="Longest Reading Session" record={analytics.hallOfFame.longestSession} icon={Trophy} />
-          <HallOfFameCard label="Most Pages In One Day" record={analytics.hallOfFame.mostPagesOneDay} icon={Award} />
-          <HallOfFameCard label="Fastest Finished Book" record={analytics.hallOfFame.fastestFinishedBook} icon={Medal} />
-          <HallOfFameCard label="Longest Finished Book" record={analytics.hallOfFame.longestFinishedBook} icon={BookOpen} />
-          <HallOfFameCard label="Longest Completion Time" record={analytics.hallOfFame.longestCompletionTime} icon={Clock} />
-        </div>
-      </DetailSection>
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <StatCard
+          label="Books per Week"
+          value={booksPerWeek}
+          detail="Average over the last 52 weeks"
+          icon={BookOpen}
+        />
+        <StatCard
+          label="Usual Reading Hour"
+          value={habits.usualTime.dominantHourLabel ?? "No data"}
+          icon={Clock}
+          tone="time"
+        />
+        <StatCard
+          label="Day of Week You Read Most"
+          value={analytics.insights.mostReadWeekday ?? "No data"}
+          icon={CalendarDays}
+          tone="pages"
+        />
+      </div>
+      <AppHeading level={4} as="h2" className="pt-4">Book Spotlights</AppHeading>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <HallOfFameCard label="Longest Reading Session" record={analytics.hallOfFame.longestSession} icon={Trophy} />
+        <HallOfFameCard label="Most Pages In One Day" record={analytics.hallOfFame.mostPagesOneDay} icon={Award} />
+        <HallOfFameCard label="Fastest Finished Book" record={analytics.hallOfFame.fastestFinishedBook} icon={Medal} />
+        <HallOfFameCard label="Longest Finished Book" record={analytics.hallOfFame.longestFinishedBook} icon={BookOpen} />
+        <HallOfFameCard label="Longest Completion Time" record={analytics.hallOfFame.longestCompletionTime} icon={Clock} />
+      </div>
     </div>
   );
 }
@@ -372,33 +296,21 @@ function AnalyticsCategoryPanel({
   analytics,
   habits,
   books,
-  series,
-  seriesLoading,
-  seriesError,
 }: {
   activeCategory: AnalyticsCategory;
   analytics: AnalyticsDashboardData;
   habits: ReturnType<typeof calculateReadingHabits>;
   books: Book[];
-  series: Series[];
-  seriesLoading: boolean;
-  seriesError: string | null;
 }) {
 
   return (
     <div className="space-y-4">
-      {activeCategory === "author" || activeCategory === "series" ? (
-        <DetailSection title="Authors & Series">
-          <AuthorSeriesSummary favoriteAuthor={analytics.insights.favoriteAuthor} books={books} series={series} loading={seriesLoading} error={seriesError} />
-        </DetailSection>
-      ) : null}
-
       {activeCategory === "genre" ? (
         <GenreAnalyticsContent analytics={analytics} books={books} />
       ) : null}
 
       {activeCategory === "book" ? (
-        <BookAnalyticsContent analytics={analytics} habits={habits} />
+        <BookAnalyticsContent analytics={analytics} habits={habits} books={books} />
       ) : null}
     </div>
   );
@@ -413,37 +325,32 @@ function HallOfFameCard({
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }) {
+  const book = record?.book;
+  const subtitle = getBookSubtitle(book);
   return (
-    <div className="overflow-hidden rounded-lg border bg-card shadow-[var(--shadow-card)]">
-      <div className="flex gap-3 p-4">
-        <div className="flex h-14 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
-          {record?.book?.cover_url ? (
-            <img src={record.book.cover_url} alt="" className="block h-full w-full object-cover object-top" />
-          ) : (
-            <Icon className="h-5 w-5 text-primary" aria-hidden="true" />
-          )}
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {record?.label ?? label}
+    <StatCard
+      label={record?.label ?? label}
+      value={record?.value ?? "No data"}
+      icon={Icon}
+      tone="achievement"
+      coverUrl={book?.cover_url}
+      detail={book && (
+        <>
+          <p className="break-words text-foreground">
+            <Link to={`/books/${encodeURIComponent(book.id)}`} className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+              {book.title}
+            </Link>
           </p>
-          <p className="mt-1 text-lg font-semibold leading-tight">{record?.value ?? "No data"}</p>
-          {record?.book ? (
-            <div className="mt-1 min-w-0 text-xs text-muted-foreground">
-              <p className="truncate text-foreground">{record.book.title}</p>
-              {getBookSubtitle(record.book) ? <p className="truncate">{getBookSubtitle(record.book)}</p> : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
+          {subtitle && <p className="break-words">{subtitle}</p>}
+        </>
+      )}
+    />
   );
 }
 
 export default function Analytics() {
   const { category } = useParams();
   const { books, loading: booksLoading, error: booksError } = useBooksContext();
-  const { series, loading: seriesLoading, error: seriesError } = useSeries();
   const [allLogs, setLogs] = useState<ReadingLog[]>([]);
   const logs = useMemo(() => {
     const libraryIds = new Set(books.map((book) => book.id));
@@ -451,6 +358,8 @@ export default function Analytics() {
   }, [allLogs, books]);
   const [logsLoading, setLogsLoading] = useState(true);
   const [logsError, setLogsError] = useState<string | null>(null);
+  const currentYear = new Date().getFullYear();
+  const [selectedTrendYear, setSelectedTrendYear] = useState(currentYear);
   const [monthlyTrendMetric, setMonthlyTrendMetric] = useState<MonthlyTrendMetric>("books");
 
   const habitsRange = useMemo(() => getHabitsRangeIso(), []);
@@ -470,6 +379,17 @@ export default function Analytics() {
   );
   const analytics = useMemo(() => buildAnalyticsDashboardData(books, logs), [books, logs]);
 
+  const earliestTrendYear = Math.min(
+    currentYear,
+    Number(analytics.trends.booksFinishedByMonth[0]?.key.slice(0, 4) ?? currentYear),
+    Number(analytics.trends.pagesReadByMonth[0]?.key.slice(0, 4) ?? currentYear),
+  );
+  const trendYear = Math.max(earliestTrendYear, Math.min(currentYear, selectedTrendYear));
+
+  const { booksFinished, pagesRead, readingMinutes, averageSpeed } = analytics.overview;
+  const { longBook, shortBook } = useMemo(() => getComparisonBooks(books), [books]);
+  const showReadingLogDetails = !logsLoading && !logsError;
+
   async function loadReadingLogs() {
     try {
       setLogsLoading(true);
@@ -488,6 +408,26 @@ export default function Analytics() {
   }, []);
 
   const isLoading = booksLoading || logsLoading;
+  const readingTime = useMemo(() => estimateChartReadingTime(logs), [logs]);
+  const monthlyReadingTime = useMemo(() => {
+    const totals = new Map<string, { minutes: number; estimated: boolean }>();
+    for (const entry of readingTime) {
+      const date = new Date(entry.loggedAt);
+      if (!Number.isFinite(date.getTime())) continue;
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      const total = totals.get(key) ?? { minutes: 0, estimated: false };
+      total.minutes += entry.minutes;
+      total.estimated ||= entry.estimated;
+      totals.set(key, total);
+    }
+
+    return analytics.trends.readingMinutesByMonth.map((point) => {
+      const total = totals.get(point.key);
+      const value = total?.minutes ?? 0;
+      return { ...point, value, displayValue: total?.estimated ? `${formatNumber(value)} min (includes estimates)` : undefined };
+    });
+  }, [analytics.trends.readingMinutesByMonth, readingTime]);
+
   const monthlyTrendChart = useMemo(() => {
     if (monthlyTrendMetric === "pages") {
       return {
@@ -500,7 +440,7 @@ export default function Analytics() {
     if (monthlyTrendMetric === "minutes") {
       return {
         title: "Reading Time per month",
-        data: analytics.trends.readingMinutesByMonth,
+        data: monthlyReadingTime,
         unit: "minutes" as const,
       };
     }
@@ -513,9 +453,18 @@ export default function Analytics() {
   }, [
     analytics.trends.booksFinishedByMonth,
     analytics.trends.pagesReadByMonth,
-    analytics.trends.readingMinutesByMonth,
+    monthlyReadingTime,
     monthlyTrendMetric,
   ]);
+  const trendData = monthlyChartData(monthlyTrendChart.data, trendYear);
+  const trendMaximum = useMemo(() => monthlyTrendChart.data.reduce((maximum, point) => {
+    const year = Number(point.key.slice(0, 4));
+    return year >= earliestTrendYear && year <= currentYear ? Math.max(maximum, point.value) : maximum;
+  }, 0), [monthlyTrendChart, earliestTrendYear, currentYear]);
+  const elapsedMonths = trendYear === currentYear ? new Date().getMonth() + 1 : 12;
+  const monthlyAverage = trendData.slice(0, elapsedMonths).reduce((sum, point) => sum + point.value, 0) / elapsedMonths;
+  const averageUnit = monthlyTrendChart.unit === "minutes" ? "min" : monthlyTrendChart.unit;
+
   const routeCategory = parseAnalyticsCategory(category);
 
   if (category && routeCategory === null) {
@@ -529,7 +478,7 @@ export default function Analytics() {
           <Link to="/statistics" className="text-sm font-medium text-primary hover:underline">
             &lt;- Back to Analytics
           </Link>
-          <AppHeading level={1} as="h1">{getAnalyticsCategoryTitle(routeCategory)}</AppHeading>
+          <PageHeader title={getAnalyticsCategoryTitle(routeCategory)} />
         </div>
 
         {booksError ? <p className="text-sm text-destructive">{booksError}</p> : null}
@@ -548,17 +497,14 @@ export default function Analytics() {
           analytics={analytics}
           habits={habits}
           books={books}
-          series={series}
-          seriesLoading={seriesLoading}
-          seriesError={seriesError}
         />}
       </div>
     );
   }
 
   return (
-    <div className="space-y-10">
-      <AppHeading level={1} as="h1">Analytics</AppHeading>
+    <div className="space-y-6">
+      <PageHeader title="Insights" headingClassName="text-2xl" className="min-h-0 pb-0" />
 
       {booksError ? <p className="text-sm text-destructive">{booksError}</p> : null}
       {logsError ? (
@@ -572,76 +518,97 @@ export default function Analytics() {
       ) : null}
 
       {booksLoading ? <LoadingIndicator variant="page" label="Loading reading analytics…" /> : <>
-        <Section title="Key Statistics">
+        <section aria-label="Key statistics">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Books Finished"
-              value={formatNumber(analytics.overview.booksFinished)}
+              value={formatNumber(booksFinished)}
+              detail={getBooksComparison(booksFinished)}
               icon={BookOpen}
             />
             <StatCard
               label="Pages Read"
-              value={formatNumber(analytics.overview.pagesRead)}
-              detail="Finished books only"
+              value={formatNumber(pagesRead)}
+              detail={getPagesComparison(pagesRead, longBook)}
               icon={Layers3}
+              tone="pages"
             />
             <StatCard
               label="Reading Time"
-              value={logsLoading ? <LoadingIndicator variant="inline" label="Loading reading time…" /> : formatReadingTime(analytics.overview.readingMinutes)}
-              detail="Finished and currently reading books"
+              value={logsLoading ? <LoadingIndicator variant="inline" label="Loading reading time…" /> : formatReadingTime(readingMinutes)}
+              detail={showReadingLogDetails && readingMinutes && readingMinutes > 0
+                ? `That’s about ${formatDurationWords(readingMinutes)} spent reading.`
+                : undefined}
               icon={Clock}
+              tone="time"
             />
             <StatCard
               label="Average Speed"
-              value={logsLoading ? <LoadingIndicator variant="inline" label="Loading reading speed…" announce={false} /> : formatSpeed(analytics.overview.averageSpeed)}
-              detail="From progress logs with reading time"
+              value={logsLoading ? <LoadingIndicator variant="inline" label="Loading reading speed…" announce={false} /> : formatSpeed(averageSpeed)}
+              detail={showReadingLogDetails && shortBook && averageSpeed && averageSpeed > 0
+                ? <>At this pace, you could read <em>{shortBook.title}</em> in about {formatDurationWords(shortBook.pages * 60 / averageSpeed)}.</>
+                : undefined}
               icon={Gauge}
+              tone="achievement"
             />
           </div>
-        </Section>
+        </section>
 
         <div className="space-y-10">
-          <Section title="Reading Trend">
-            {logsLoading && monthlyTrendMetric !== "books" ? <LoadingIndicator label="Loading reading trend…" announce={false} /> : <SimpleBarChart
-              title={monthlyTrendChart.title}
-              data={monthlyTrendChart.data}
-              unit={monthlyTrendChart.unit}
-              action={
-                <SegmentedControl<MonthlyTrendMetric>
-                  label="Reading trend metric"
-                  value={monthlyTrendMetric}
-                  onChange={setMonthlyTrendMetric}
-                  size="xs"
-                  options={[
-                    { value: "books", label: "Books" },
-                    { value: "pages", label: "Pages" },
-                    { value: "minutes", label: "Time" },
-                  ]}
-                />
-              }
-            />}
-          </Section>
+          <ChartSection
+            title={monthlyTrendChart.title}
+            action={
+              <SegmentedControl<MonthlyTrendMetric>
+                label="Reading trend metric"
+                value={monthlyTrendMetric}
+                onChange={setMonthlyTrendMetric}
+                options={[
+                  { value: "books", label: "Books" },
+                  { value: "pages", label: "Pages" },
+                  { value: "minutes", label: "Time" },
+                ]}
+              />
+            }
+          >
+            {monthlyTrendMetric !== "books" && (logsLoading || logsError) ? (
+              <div className="rj-chart-surface">
+                {logsLoading ? <LoadingIndicator label="Loading reading trend…" announce={false} /> : (
+                  <p className="text-sm text-muted-foreground">Reading logs are unavailable.</p>
+                )}
+              </div>
+            ) : (
+              <VerticalBarChart
+                data={trendData}
+                yAxisMaximum={trendMaximum}
+                referenceLine={monthlyAverage > 0 ? {
+                  value: monthlyAverage,
+                  animationKey: monthlyTrendMetric,
+                  label: `Average · ${monthlyAverage.toLocaleString("en", { maximumFractionDigits: 1 })} ${averageUnit}/month`,
+                } : undefined}
+                formatValue={(value) => monthlyTrendChart.unit === "minutes" ? `${formatNumber(value)} min` : formatNumber(value)}
+                yAxisClassName="grid-cols-[max-content_minmax(0,1fr)]"
+                yAxisLabelClassName="text-left"
+                showAllXLabels
+                showEmptySeries
+              />
+            )}
+            <ChartYearNavigation year={trendYear} earliestYear={earliestTrendYear} currentYear={currentYear} onChange={setSelectedTrendYear} />
+          </ChartSection>
 
-          <Section title="Reading Heatmap">
+          <div>
             {logsLoading ? (
               <LoadingIndicator label="Loading reading activity…" announce={false} />
             ) : logsError ? null : (
-              <ReadingHeatmap logs={logs} />
+              <ReadingActivityChart logs={logs} readingTime={readingTime} />
             )}
-          </Section>
+          </div>
         </div>
 
         {books.some((book) => book.status === "DNF") && <Section title="Genre Analytics">
           {logsLoading ? <LoadingIndicator label="Loading genre analytics…" announce={false} /> : <GenreAnalyticsContent analytics={analytics} books={books} />}
         </Section>}
 
-        <Section title="Authors & Series">
-          <AuthorSeriesSummary favoriteAuthor={analytics.insights.favoriteAuthor} books={books} series={series} loading={seriesLoading} error={seriesError} />
-        </Section>
-
-        <Section title="Book Analytics">
-          {logsLoading ? <LoadingIndicator label="Loading book analytics…" announce={false} /> : <BookAnalyticsContent analytics={analytics} habits={habits} />}
-        </Section>
+        {logsLoading ? <LoadingIndicator label="Loading book analytics…" announce={false} /> : <BookAnalyticsContent analytics={analytics} habits={habits} books={books} />}
 
       </>}
     </div>

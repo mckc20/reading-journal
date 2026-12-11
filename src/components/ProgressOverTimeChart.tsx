@@ -4,6 +4,9 @@ import { useChartPointTransition, type ChartPosition } from "@/hooks/useChartPoi
 import { PauseCircle } from "lucide-react";
 import { VerticalBarChart } from "@/components/design";
 import { ChartReferenceLegend, ChartReferenceLine } from "@/components/design/ChartReferenceLine";
+import { curvedLinePath } from "@/lib/chartLinePath";
+import ChartScrubGuide from "@/components/design/ChartScrubGuide";
+import { useChartScrub } from "@/hooks/useChartScrub";
 import ChartTooltip from "@/components/design/ChartTooltip";
 import {
   buildPagesTimeline,
@@ -200,11 +203,12 @@ export default function ProgressOverTimeChart({
   const lineAvailable = mode !== "pages" && (isSpeedMode ? maxSpeed > 0 : progressTimeline.isAvailable);
   const positions = useChartPointTransition(chartPoints, lineAvailable);
   const positionsByKey = new Map(positions.map((position) => [position.key, position]));
-  const linePoints = positions.map((point) => `${point.x},${point.y}`).join(" ");
-  const areaPoints = positions.length > 0 ? `0,${chartHeight} ${linePoints} 100,${chartHeight}` : "";
+  const curvedLine = curvedLinePath(positions);
 
   const activePoint = activeKey === null ? null : chartPoints.find((point) => point.key === activeKey);
   const activePosition = activePoint && (positionsByKey.get(activePoint.key) ?? activePoint);
+
+  const scrubHandlers = useChartScrub(chartPoints, setActiveKey);
 
   const labelStep = useMemo(() => {
     if (datePoints.length <= 14) return 1;
@@ -274,7 +278,7 @@ export default function ProgressOverTimeChart({
 
       <div className="min-w-0">
         <div className="space-y-2 px-1">
-          <div className="relative h-44 w-full">
+          <div className="relative h-44 w-full touch-none cursor-crosshair" {...scrubHandlers}>
             <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
               <div className="border-t border-border/70" />
               <div className="border-t border-border/50" />
@@ -300,6 +304,7 @@ export default function ProgressOverTimeChart({
               </div>
             ))}
 
+            {activePosition && <ChartScrubGuide x={activePosition.x} y={activePosition.y} />}
             {activePoint && activePosition && (
               <ChartTooltip xPercent={activePosition.x} y={activePosition.y}>
                 {activePoint.mode === "progress" ? (
@@ -338,9 +343,11 @@ export default function ProgressOverTimeChart({
                   <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
                 </linearGradient>
               </defs>
-              <polygon points={areaPoints} fill={`url(#${gradientId})`} />
-              <polyline
-                points={linePoints}
+              {positions.length > 1 && (
+                <path d={`${curvedLine} L 100,${chartHeight} L 0,${chartHeight} Z`} fill={`url(#${gradientId})`} />
+              )}
+              <path
+                d={curvedLine}
                 fill="none"
                 stroke="var(--primary)"
                 strokeWidth="2.5"
@@ -350,19 +357,8 @@ export default function ProgressOverTimeChart({
               />
             </svg>
 
-            {chartPoints.map((point, index) => {
+            {chartPoints.map((point) => {
               const isProgressPoint = point.mode === "progress";
-              const nextPoint = isProgressPoint ? chartPoints[index + 1] : null;
-              const isDayBeforeProgressIncrease =
-                isProgressPoint &&
-                !point.isStart &&
-                !point.hasProgressIncrease &&
-                !!nextPoint &&
-                nextPoint.mode === "progress" &&
-                nextPoint.hasProgressIncrease;
-              const showMarker = isProgressPoint
-                ? point.isStart || point.hasProgressIncrease || isDayBeforeProgressIncrease
-                : point.value > 0;
               const label = isProgressPoint
                 ? point.isStart
                   ? `Start: ${point.progressPercent}% progress`
@@ -376,21 +372,8 @@ export default function ProgressOverTimeChart({
                 <button
                   key={point.key}
                   type="button"
-                  className={
-                    showMarker
-                      ? "rj-chart-point absolute z-[3] h-[clamp(0.4rem,0.65vw,0.55rem)] w-[clamp(0.4rem,0.65vw,0.55rem)] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                      : "absolute z-[3] h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-transparent bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                  }
-                  style={{
-                    left: `${position.x}%`,
-                    top: `${position.y}px`,
-                    animationDelay: `${Math.max(0, point.x) * 4}ms`,
-                    borderColor: showMarker
-                      ? "color-mix(in oklch, var(--muted) 20%, var(--background))"
-                      : "transparent",
-                  }}
-                  onMouseEnter={() => setActiveKey(point.key)}
-                  onMouseLeave={() => setActiveKey(null)}
+                  className="absolute z-[3] h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  style={{ left: `${position.x}%`, top: `${position.y}px` }}
                   onFocus={() => setActiveKey(point.key)}
                   onBlur={() => setActiveKey(null)}
                   aria-label={label}

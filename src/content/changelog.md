@@ -3,17 +3,17 @@
 Notable updates to the reading journal. Very small maintenance changes are omitted.
 
 ## 2026-10-18 - Monthly wrap-ups and a refreshed library
-Version: `2026-10-18-wrap-ups-and-library-updates-journal-refresh-goals-plans`
-Summary: Set reading goals and plans, revisit your reading with saved monthly wrap-ups, and explore the latest Discover, Wishlist, and library improvements.
+Version: `2026-10-18-wrap-ups-and-library-updates-journal-refresh-goals-plans-insights-account`
+Summary: Explore the updated Insights, switch to a calendar in Reading History, and open your profile, messages, and settings from the Account panel.
 
 - Set reading goals and plans
-  Set a book-count goal for a month, year, or custom period, or plan when to start or finish a book or selected series volumes. Open Goals & Plans from the More menu, see current and recent commitments on Home, and celebrate completions with confetti.
+  Set a book-count goal for a month, year, or custom period, or plan when to start or finish a book or selected series volumes. Open Goals & Plans from the Account panel, see current and recent commitments on Home, and celebrate completions with confetti.
 - Consistent pop-up controls
   Pop-ups share rounded edges, top-right close buttons, and side-by-side actions. On desktop, Add book has more room around its fields.
 - Your reading, remembered
   Open completed months to save a wrap-up with books finished, logged pages and minutes, daily activity, personal highlights, and comparisons. Saved wrap-ups keep the details recorded when they were created, including journal moments from other books you spent time with.
-- Two ways to revisit your months
-  Choose Sliding or List from the Wrap-ups menu on any screen. Browse with arrows, choose a month and year, and enjoy sliding month transitions with clear loading states. Your view choice is remembered in this browser for your account.
+- Browse monthly wrap-ups
+  Open Wrap-ups from Account, then browse with the arrows or choose a month and year. Wrap-ups open in a sliding view.
 - A shared book design and a new Help guide
   Book covers, hover underlines, and subtle movement now feel consistent across the app. Status badges sit on covers, and timeline dates and divider lines stay in place. Find the Wrap-ups guide through Help in Settings.
 
@@ -22,7 +22,7 @@ Summary: Set reading goals and plans, revisit your reading with saved monthly wr
 - A simpler Wishlist
   Save recommendations, add wishes manually, or move existing books to your Wishlist. Acquiring a wish moves the same book into your library without an acquired section or acquisition history. Price and purchase links appear only for Wishlist books.
 - Duplicate individual or selected items
-  Duplicate books, authors, series, and Wishlist items. Choose whether to copy linked books and journal entries, with reusable preferences in Settings under Reading, Library, and links from the confirmation dialogs.
+  Duplicate books, authors, series, and Wishlist items. Choose whether to copy linked books and journal entries, with reusable preferences under Library in Settings and links from the confirmation dialogs.
 - Clearer library controls
   Library menus share consistent checkmarks and Select icons. Series now support Grid and List views, confirmation buttons reflect the selected count, and deleting a series optionally deletes its linked books with an unchecked-by-default checkbox.
 - More complete book editing
@@ -33,6 +33,12 @@ Summary: Set reading goals and plans, revisit your reading with saved monthly wr
   Write a standalone entry or link it to a book, author, or series. The editor suggests existing tags, supports links to other entries, and keeps photos and captions with an entry when you change its linked book. Attached notes open in a pop-up, and spoiler boxes can be revealed and hidden.
 - Clearer navigation and favorites
   The mobile bottom bar stays visible while Home or Library loads. Desktop navigation stays at the top, and favorite series appear first with a heart on their cover stack.
+- Interactive reading insights
+  Compare years in Reading Trend and browse Reading Activity by week or month with a steady scale. Drag across line charts to inspect values. Insights also includes reading comparisons and Book Spotlights that link to your books.
+- Your account in one place
+  Open the Account panel from your profile picture to find Profile, Reading History, Goals & Plans, Wrap-ups, Messages, Settings, and About. Choose your favorite book, author, series, and genre, and manage sharing in Account preferences.
+- A calendar for your reading history
+  Switch between Timeline and Calendar. The calendar shows when you read or paused a book. Tap a book bar to see its dates and open its detail page.
 
 ## 2026-09-18 - Library Select mode
 Version: `2026-09-18-library-select-mode`

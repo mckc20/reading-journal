@@ -1,10 +1,10 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Check, Tags, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useSearchParams } from "react-router-dom";
 import { AuthorPhoto } from "@/components/AuthorPhoto";
-import { AppHeading } from "@/components/design";
 import { DeleteJournalTagDialog, EditJournalTagDialog, type JournalTagAction } from "@/components/JournalTagDialogs";
 import { JournalTagMenu } from "@/components/JournalTagMenu";
 import JournalTimeline from "@/components/JournalTimeline";
@@ -389,11 +389,9 @@ export default function LibraryJournal() {
   };
 
   return (
-    <Tabs.Root className="rj-library-tab-layout rj-journal-tab-layout mr-auto max-w-5xl"
+    <Tabs.Root className="rj-library-tab-layout rj-journal-tab-layout mr-auto"
       value={activeTab.value} activationMode="manual" onValueChange={changeTab}>
-      <div className="mb-5">
-        <AppHeading level={1}>Journal</AppHeading>
-      </div>
+      <PageHeader title="Journal" headingClassName="text-2xl" />
       <CollectionTabList label="Journal entries" tabs={journalTabs} highlighted={activeTab.value} />
 
       <Tabs.Content value={activeTab.value}>

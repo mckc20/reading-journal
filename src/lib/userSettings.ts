@@ -88,6 +88,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 };
 
 export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
+  share_favorite_stats: true,
   private_account: true,
   show_reading_activity: false,
   show_reading_statistics_publicly: false,

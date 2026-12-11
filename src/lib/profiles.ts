@@ -5,6 +5,8 @@ import type {
   GroupMembership,
   GroupMembershipRole,
   Profile,
+  ProfileFavorites,
+  ProfileFavoriteStats,
 } from "@/types";
 
 type NullableProfileRow = Omit<
@@ -49,7 +51,9 @@ export type ProfilePayload = Partial<
   >
 >;
 
-export type ProfileSaveInput = ProfilePayload & {
+export type ProfileSaveInput = Omit<ProfilePayload, "timezone" | "language"> & ProfileFavorites & {
+  timezone?: string | null;
+  language?: string | null;
   avatar_file?: File | null;
   remove_avatar?: boolean;
 };
@@ -76,6 +80,14 @@ function normalizeProfile(row: NullableProfileRow): Profile {
     bio: row.bio ?? undefined,
     timezone: row.timezone ?? undefined,
     language: row.language ?? undefined,
+    favorite_author_id: row.favorite_author_id,
+    favorite_author_name: row.favorite_author_name,
+    favorite_series_id: row.favorite_series_id,
+    favorite_series_name: row.favorite_series_name,
+    favorite_genre_id: row.favorite_genre_id,
+    favorite_genre_name: row.favorite_genre_name,
+    favorite_book_id: row.favorite_book_id,
+    favorite_book_name: row.favorite_book_name,
     created_at: row.created_at,
   };
 }
@@ -88,8 +100,16 @@ function normalizeProfileInput(input: ProfileSaveInput): ProfileSaveInput {
     last_name: input.last_name?.trim() || undefined,
     avatar_url: input.avatar_url?.trim() || undefined,
     bio: input.bio?.trim() || undefined,
-    timezone: input.timezone?.trim() || undefined,
-    language: input.language?.trim() || undefined,
+    timezone: input.timezone === null ? null : input.timezone?.trim() || undefined,
+    language: input.language === null ? null : input.language?.trim() || undefined,
+    favorite_author_id: input.favorite_author_id,
+    favorite_author_name: input.favorite_author_name?.trim() || (input.favorite_author_name === undefined ? undefined : null),
+    favorite_series_id: input.favorite_series_id,
+    favorite_series_name: input.favorite_series_name?.trim() || (input.favorite_series_name === undefined ? undefined : null),
+    favorite_genre_id: input.favorite_genre_id,
+    favorite_genre_name: input.favorite_genre_name?.trim() || (input.favorite_genre_name === undefined ? undefined : null),
+    favorite_book_id: input.favorite_book_id,
+    favorite_book_name: input.favorite_book_name?.trim() || (input.favorite_book_name === undefined ? undefined : null),
     avatar_file: input.avatar_file ?? null,
     remove_avatar: input.remove_avatar ?? false,
   };
@@ -143,6 +163,12 @@ export async function getMyProfile(): Promise<Profile | null> {
 
   if (error) throw error;
   return data ? normalizeProfile(data as NullableProfileRow) : null;
+}
+
+export async function getPublicFavoriteStats(profileId: string): Promise<ProfileFavoriteStats | null> {
+  const { data, error } = await supabase.rpc("get_public_favorite_stats", { profile_id: profileId }).maybeSingle();
+  if (error) throw error;
+  return data as ProfileFavoriteStats | null;
 }
 
 export async function createMyProfile(profile: ProfileSaveInput): Promise<Profile> {

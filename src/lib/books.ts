@@ -229,7 +229,7 @@ export async function fetchBooks(): Promise<Book[]> {
     .range(from, to)
     .returns<LegacyAuthorBookRow[]>());
   try {
-    return (await fetchRows(`${related}, book_pause_periods(*)`)).map(normalizeBook);
+    return (await fetchRows(`${related}, pause_periods:book_pause_periods(*)`)).map(normalizeBook);
   } catch (error) {
     if (isMissingPausePeriodsRelationError(error)) {
       try {
@@ -449,7 +449,7 @@ export async function resumeBook(id: string): Promise<Book> {
 export async function fetchBookById(id: string): Promise<Book> {
   const { data, error } = await supabase
     .from("books")
-    .select("*, book_genres(genre:genres(*)), book_authors(position, author:authors(*)), book_pause_periods(*)")
+    .select("*, book_genres(genre:genres(*)), book_authors(position, author:authors(*)), pause_periods:book_pause_periods(*)")
     .eq("id", id)
     .single();
 

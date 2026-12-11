@@ -23,8 +23,10 @@ interface VerticalBarChartProps {
   highlightKey?: string | null;
   showAllXLabels?: boolean;
   yAxisClassName?: string;
+  yAxisLabelClassName?: string;
+  yAxisMaximum?: number;
   showEmptySeries?: boolean;
-  referenceLine?: { value: number; label: string };
+  referenceLine?: { value: number; label: string; animationKey?: string };
 }
 
 export default function VerticalBarChart({
@@ -36,13 +38,15 @@ export default function VerticalBarChart({
   highlightKey,
   showAllXLabels = false,
   yAxisClassName = "grid-cols-[3rem_1fr]",
+  yAxisLabelClassName = "text-right",
+  yAxisMaximum = 0,
   showEmptySeries = false,
   referenceLine,
 }: VerticalBarChartProps) {
   const motion = useChartEntrance<HTMLDivElement>();
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const maxValue = Math.max(...data.map((point) => point.value), 0);
-  const yAxisMax = maxValue > 0 ? maxValue : showEmptySeries ? 2 : 1;
+  const yAxisMax = Math.max(maxValue, yAxisMaximum) || (showEmptySeries ? 2 : 1);
   const showReferenceLine = referenceLine && referenceLine.value >= 0 && referenceLine.value <= yAxisMax;
   const yTicks = [yAxisMax, yAxisMax / 2, 0];
   const chartHeight = 176;
@@ -81,7 +85,7 @@ export default function VerticalBarChart({
       ) : (
         <div className={cn("space-y-2", title || action ? "mt-4" : "")}>
           <div className={cn("grid gap-2", yAxisClassName)}>
-            <div className="flex h-44 flex-col justify-between text-right text-[10px] text-muted-foreground">
+            <div className={cn("flex h-44 flex-col justify-between text-[10px] text-muted-foreground", yAxisLabelClassName)}>
               {yTicks.map((tick, index) => (
                 <span key={`${tick}-${index}`}>{formatValue(tick)}</span>
               ))}
@@ -94,7 +98,14 @@ export default function VerticalBarChart({
                     <div className="border-t border-border/50" />
                     <div className="border-t border-border/70" />
                   </div>
-                  {showReferenceLine && <ChartReferenceLine value={referenceLine.value} max={yAxisMax} />}
+                  {showReferenceLine && (
+                    <ChartReferenceLine
+                      key={referenceLine.animationKey}
+                      value={referenceLine.value}
+                      max={yAxisMax}
+                      animate={referenceLine.animationKey !== undefined}
+                    />
+                  )}
 
                   {activePoint && activePointIndex >= 0 && (
                     <ChartTooltip

@@ -1,3 +1,5 @@
+import readingJournalLogo from "@/assets/rj-logo-transparent.png";
+import { PageHeader } from "@/components/design/PageHeader";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BookOpen, RefreshCw } from "lucide-react";
@@ -159,6 +161,10 @@ export default function Dashboard() {
 
   return (
     <div ref={homeRef} tabIndex={-1} className="rj-app-home">
+      <PageHeader headingClassName="text-lg" title={<span className="inline-flex items-center gap-2">
+        <img src={readingJournalLogo} alt="" className="size-8 shrink-0 object-contain" />
+        <span>Reading Journal</span>
+      </span>} />
       {currentlyReading.length > 0 ? (
         <QuickProgress
           books={currentlyReading}
@@ -168,9 +174,7 @@ export default function Dashboard() {
           onChangeDate={(book, trigger) => openProgress(book, trigger, "change_date")}
           onSession={(book, trigger) => openProgress(book, trigger, "session")}
         />
-      ) : (
-        <h1 className="rj-app-home-title">Home</h1>
-      )}
+      ) : null}
 
       <div className="rj-app-home-shelves">
         <HomeSection id="currently-reading" title="Currently Reading">

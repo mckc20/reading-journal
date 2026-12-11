@@ -1,13 +1,20 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import HistoryMonthNavigation from "@/components/HistoryMonthNavigation";
-import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { BookOpen, RefreshCw } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { BookOpen, CalendarDays, List, RefreshCw } from "lucide-react";
 import BookTimeline, { type BookTimelineItem } from "@/components/BookTimeline";
-import { AppHeading } from "@/components/design";
+import ReadingHistoryCalendar from "@/components/ReadingHistoryCalendar";
+import WrapUpMonthNavigation from "@/components/wrap-ups/WrapUpMonthNavigation";
+import WrapUpSlide from "@/components/wrap-ups/WrapUpSlide";
 import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useAuth } from "@/context";
 import { useBooksContext } from "@/context/BooksContext";
 import { parseLocalDateOnly } from "@/lib/bookAnalytics";
+import { historyMonths, resolveHistoryMonth, resolveHistoryView, type HistoryView } from "@/lib/readingHistoryCalendar";
 import type { Book } from "@/types";
 
 function formatDate(value?: string | null): string {
@@ -46,9 +53,44 @@ function getDateLabel(book: Book): { month: string; year: string } {
   };
 }
 
-export default function ReadingHistory() {
+export default function ReadingHistory({ embedded = false, headerActionTarget }: { embedded?: boolean; headerActionTarget?: HTMLElement | null } = {}) {
+  const historyId = useId();
   const { books, loading, error, reload } = useBooksContext();
+  const { user } = useAuth();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const preferenceKey = `reading-journal:reading-history-view:${user?.id ?? "guest"}`;
+  const [preference, setPreference] = useState(() => {
+    try { return window.localStorage.getItem(preferenceKey); } catch { return null; }
+  });
+  const [panelMonth, setPanelMonth] = useState<string | null>(null);
+  const [today] = useState(() => new Date());
+  const view = resolveHistoryView(embedded ? null : params.get("view"), preference);
+  const calendarMonths = useMemo(() => historyMonths(books, today), [books, today]);
+  const monthKey = resolveHistoryMonth(embedded ? panelMonth : params.get("month"), calendarMonths, today);
+  const hasDates = books.some((book) => parseLocalDateOnly(book.date_started) || parseLocalDateOnly(book.date_finished));
+
+  function changeView(next: HistoryView) {
+    if (next === view) return;
+    setPreference(next);
+    try { window.localStorage.setItem(preferenceKey, next); } catch { /* The switch works without storage. */ }
+    if (embedded) return;
+    const updated = new URLSearchParams(params);
+    updated.set("view", next);
+    if (next === "calendar") updated.set("month", monthKey);
+    setParams(updated);
+  }
+
+  function changeMonth(month: string) {
+    if (embedded) {
+      setPanelMonth(month);
+      return;
+    }
+    const updated = new URLSearchParams(params);
+    updated.set("view", "calendar");
+    updated.set("month", month);
+    setParams(updated);
+  }
 
   const historyBooks = useMemo(
     () =>
@@ -67,12 +109,12 @@ export default function ReadingHistory() {
       seen.add(key);
       const date = new Date(getHistoryTime(book));
       return [{
-        anchorId: `history-month-${book.id}`,
+        anchorId: `history-month-${embedded ? `${historyId}-` : ""}${book.id}`,
         bookId: book.id,
         label: month === "--" ? "Unknown month" : date.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
       }];
     });
-  }, [historyBooks]);
+  }, [embedded, historyBooks, historyId]);
 
   const timelineItems = useMemo<BookTimelineItem[]>(
     () =>
@@ -113,16 +155,44 @@ export default function ReadingHistory() {
     );
   }
 
-  return (
-    <div className="space-y-8">
-      <div className="space-y-1">
-        <AppHeading level={1} info="Books you started or finished, newest first.">Reading History</AppHeading>
-      </div>
+  const viewSwitch = (
+    <SegmentedControl<HistoryView>
+      label="Reading history view"
+      value={view}
+      onChange={changeView}
+      size="xs"
+      options={[
+        { value: "timeline", label: <List aria-hidden="true" />, accessibleLabel: "Timeline" },
+        { value: "calendar", label: <CalendarDays aria-hidden="true" />, accessibleLabel: "Calendar" },
+      ]}
+    />
+  );
 
-      {timelineItems.length > 0 ? (
+  return (
+    <div className="min-w-0 space-y-4">
+      {embedded ? headerActionTarget && createPortal(viewSwitch, headerActionTarget) : (
+        <PageHeader title="Reading History" headingClassName="text-base sm:text-2xl" info="Books you started or finished." action={viewSwitch} />
+      )}
+
+      {view === "calendar" ? (
+        <div className="space-y-4">
+          <WrapUpMonthNavigation
+            monthKey={monthKey}
+            months={calendarMonths}
+            onSelectMonth={changeMonth}
+            label="Reading history month"
+            dialogTitle="Choose a month"
+            confirmLabel="Open month"
+            headingClassName="text-lg sm:text-xl"
+          />
+          <WrapUpSlide monthKey={monthKey}>
+            {(key) => <ReadingHistoryCalendar books={books} monthKey={key} today={today} hasDates={hasDates} />}
+          </WrapUpSlide>
+        </div>
+      ) : timelineItems.length > 0 ? (
         <div className="pr-4">
           <BookTimeline items={timelineItems} onBook={(book) => navigate(`/books/${book.id}`)} />
-          <HistoryMonthNavigation months={months} />
+          {(!embedded || months.length > 1) && <HistoryMonthNavigation months={months} embedded={embedded} />}
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-16 text-center">

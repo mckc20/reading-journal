@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import type { AppLayoutOutletContext } from "@/components/AppLayout";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Tabs } from "radix-ui";
@@ -17,7 +18,7 @@ export function useLibraryPresentation() {
 }
 
 /** Keeps the shared controls mounted while the router swaps panels. */
-export function LibraryTabs({ children, pendingPath }: { children: ReactNode; pendingPath?: string }) {
+export function LibraryTabs({ children, pendingPath, showProfile = false }: { children: ReactNode; pendingPath?: string; showProfile?: boolean }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const tab = getLibraryTab(pathname) ?? libraryTabs[0];
@@ -35,9 +36,9 @@ export function LibraryTabs({ children, pendingPath }: { children: ReactNode; pe
     <LibraryPresentation.Provider value={{ sort, setSort, sortChanged: activeSort !== undefined }}>
       <Tabs.Root className="rj-library-tab-layout" value={tab.to} activationMode="manual" onValueChange={to => navigate(to)}>
         {!collectionPage && <>
-          <header className="rj-redesign rj-library-heading" data-library-header>
-            <h1>Library</h1>
-          </header>
+          <div data-library-header>
+            <PageHeader title="Library" headingClassName="text-2xl" showProfile={showProfile} />
+          </div>
           <CollectionTabList label="Library collections"
             tabs={libraryTabs.map(({ label, to }) => ({ label, value: to }))} highlighted={highlighted.to} />
         </>}
@@ -50,5 +51,5 @@ export function LibraryTabs({ children, pendingPath }: { children: ReactNode; pe
 export function LibraryLayoutRoute() {
   const appContext = useOutletContext<AppLayoutOutletContext>();
   const navigation = useNavigation();
-  return <LibraryTabs pendingPath={navigation.location?.pathname}><Outlet context={appContext} /></LibraryTabs>;
+  return <LibraryTabs pendingPath={navigation.location?.pathname} showProfile><Outlet context={appContext} /></LibraryTabs>;
 }

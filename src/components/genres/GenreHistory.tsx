@@ -1,6 +1,10 @@
 import { useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { curvedLineSegment } from "@/lib/chartLinePath";
+import ChartScrubGuide from "@/components/design/ChartScrubGuide";
+import ChartTooltip from "@/components/design/ChartTooltip";
+import { useChartScrub } from "@/hooks/useChartScrub";
 import { AppHeading } from "@/components/design";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useChartEntrance } from "@/hooks/useChartEntrance";
@@ -50,6 +54,7 @@ function HistoryChart({ books, genres, genre }: { books: Book[]; genres: Genre[]
   const [endYear, setEndYear] = useState(currentYear);
   const [view, setView] = useState<"enjoyment" | "count">("enjoyment");
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  const [activeYearKey, setActiveYearKey] = useState<string | null>(null);
   const yearButtons = useRef(new Map<number, HTMLButtonElement>());
   // Keep a fixed timeline origin while browsing, including the adjacent years for the line.
   const history = useMemo(() => buildGenreHistory(books, genres, genre.id,
@@ -65,13 +70,24 @@ function HistoryChart({ books, genres, genre }: { books: Book[]; genres: Genre[]
   const valueLabel = (entry: typeof history.years[number]) => enjoyment
     ? entry.averageRating === null ? "No ratings" : `${entry.averageRating.toFixed(1)} / 5`
     : `${entry.finishedCount} book${entry.finishedCount === 1 ? "" : "s"}`;
-  // Leave room around the ends of the scale so dots and focus indicators stay visible.
+  // Leave room around the ends of the scale so the line and focus indicators stay visible.
   const ratingY = (rating: number) => 190 - ((rating - 1) / 4) * 180;
   // Slide the whole timeline together so the line retains its shape and spacing.
   const timelineOffset = selected ? (endYear - selected.year) * 20 : 0;
   const yearPosition = (year: number) => (year - (endYear - 4)) * 20;
   const timelineStyle = { transform: `translateX(${timelineOffset}%)` };
+  const visibleYears = history.years.filter((entry) => entry.year >= endYear - 4 && entry.year <= endYear);
+  const scrubHandlers = useChartScrub(
+    visibleYears.map((entry) => ({ key: String(entry.year), x: yearPosition(entry.year) + 10 })),
+    setActiveYearKey,
+    enjoyment && !selected,
+  );
+  const inspected = enjoyment && !selected ? visibleYears.find((entry) => String(entry.year) === activeYearKey) : undefined;
+  const guideX = inspected ? yearPosition(inspected.year) + 10 : enjoyment && selected ? 90 : null;
+  const guideRating = (inspected ?? selected)?.averageRating;
+  const guideY = guideRating == null ? undefined : ratingY(guideRating);
   const moveWindow = (delta: number) => {
+    setActiveYearKey(null);
     setEndYear((year) => Math.max(bounds.minEndYear, Math.min(bounds.maxEndYear, year + delta)));
     setSelectedYear(null);
   };
@@ -93,7 +109,7 @@ function HistoryChart({ books, genres, genre }: { books: Book[]; genres: Genre[]
         label="History measurement"
         value={view}
         options={[{ value: "enjoyment", label: "Enjoyment" }, { value: "count", label: "Books read" }]}
-        onChange={setView}
+        onChange={(next) => { setActiveYearKey(null); setView(next); }}
       />
       <div className="flex items-center gap-2">
         <Button size="icon" variant="ghost" aria-label="Show one year earlier" disabled={history.earliestYear === null || endYear <= bounds.minEndYear} onClick={() => moveWindow(-1)}><ChevronLeft aria-hidden="true" className="h-4 w-4" /></Button>
@@ -111,15 +127,17 @@ function HistoryChart({ books, genres, genre }: { books: Book[]; genres: Genre[]
     }}>
       <div aria-hidden="true" className="relative h-[200px] text-right text-xs text-muted-foreground">{ticks.map((tick, index) => <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: 10 + index / (ticks.length - 1) * 180 }}>{tick}</span>)}</div>
       <div className="min-w-0">
-        <div {...motion} className="relative h-[200px] overflow-hidden">
+        <div {...motion} {...scrubHandlers} className={cn("relative h-[200px] overflow-hidden", enjoyment && !selected && "touch-none")}>
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 inset-y-2.5 flex flex-col justify-between">{ticks.map((tick) => <div key={tick} className="border-t border-border/60" />)}</div>
           <div className="absolute inset-0 transition-transform duration-350 ease-in-out motion-reduce:transition-none" style={timelineStyle} data-genre-timeline>
           {enjoyment && <svg aria-hidden="true" className="rj-chart-line pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 200" preserveAspectRatio="none">
             {history.years.slice(1).map((entry, index) => {
               const previous = history.years[index];
-              return entry.averageRating !== null && previous.averageRating !== null
-                ? <line key={entry.year} x1={yearPosition(previous.year) + 10} x2={yearPosition(entry.year) + 10}
-                  y1={ratingY(previous.averageRating)} y2={ratingY(entry.averageRating)} stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null;
+              if (entry.averageRating === null || previous.averageRating === null) return null;
+              const from = { x: yearPosition(previous.year) + 10, y: ratingY(previous.averageRating) };
+              const to = { x: yearPosition(entry.year) + 10, y: ratingY(entry.averageRating) };
+              return <path key={entry.year} d={`M ${from.x},${from.y} ${curvedLineSegment(from, to)}`}
+                fill="none" stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" />;
             })}
           </svg>}
             {history.years.map((entry) => <button key={entry.year} type="button"
@@ -129,12 +147,19 @@ function HistoryChart({ books, genres, genre }: { books: Book[]; genres: Genre[]
               ref={(element) => { if (element) yearButtons.current.set(entry.year, element); else yearButtons.current.delete(entry.year); }}
               aria-label={`${genre.name}, ${labelYear(entry.year)}: ${valueLabel(entry)}. ${entry.ratedCount} rated. ${selectedYear === entry.year ? "Hide" : "Show"} books.`}
               aria-expanded={selectedYear === entry.year} aria-controls={panelId}
+              onFocus={() => setActiveYearKey(String(entry.year))}
+              onBlur={() => setActiveYearKey(null)}
               onClick={() => setSelectedYear((year) => year === entry.year ? null : entry.year)}
               className={cn("absolute inset-y-0 min-w-0 rounded-md hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", selectedYear === entry.year && "bg-primary/10 ring-1 ring-primary/40", selected && entry.year !== selected.year && "pointer-events-none")}>
-              {enjoyment ? entry.averageRating !== null && <span aria-hidden="true" className="rj-chart-point absolute left-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-primary" style={{ top: ratingY(entry.averageRating), animationDelay: `${Math.max(0, yearPosition(entry.year)) * 4}ms` }} />
-                : <span aria-hidden="true" className="rj-chart-bar absolute bottom-2.5 left-1/2 w-[55%] max-w-10 -translate-x-1/2 rounded-t-sm bg-primary/75" style={{ height: entry.finishedCount / maxCount * 180 }} />}
+              {!enjoyment && <span aria-hidden="true" className="rj-chart-bar absolute bottom-2.5 left-1/2 w-[55%] max-w-10 -translate-x-1/2 rounded-t-sm bg-primary/75" style={{ height: entry.finishedCount / maxCount * 180 }} />}
             </button>)}
           </div>
+          {guideX !== null && <ChartScrubGuide x={guideX} y={guideY} />}
+          {inspected && guideX !== null && (
+            <ChartTooltip xPercent={guideX} y={guideY ?? 100}>
+              {labelYear(inspected.year)} · {valueLabel(inspected)}
+            </ChartTooltip>
+          )}
           {selected && <div id={panelId} className="absolute inset-y-0 left-0 right-[20%] z-10 mr-2 animate-in fade-in-0 bg-background duration-350 motion-reduce:animate-none">
             <section aria-label={`${genre.name} · ${labelYear(selected.year)} books`} className="flex h-full flex-col gap-2 rounded-lg bg-muted/20 p-2 sm:p-3">
               <div className="flex items-center justify-between gap-2">

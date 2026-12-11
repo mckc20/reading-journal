@@ -1,10 +1,13 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import LoadingIndicator from "@/components/LoadingIndicator";
-import { Link } from "react-router-dom";
-import { LogOut, Pencil } from "lucide-react";
-import { AppHeading } from "@/components/design";
+import { useState } from "react";
+import { LogOut } from "lucide-react";
 import { ProfileAvatar } from "@/components/profile/ProfileAvatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ProfileActions } from "@/components/profile/ProfileActions";
+import { ProfileFavoriteStatsSection } from "@/components/profile/FavoriteStats";
+import type { ProfilePanelRequest } from "@/components/profile/ProfilePanel";
 import { useAuth, useProfile } from "@/context";
 
 function getDisplayName(
@@ -21,7 +24,8 @@ function getDisplayName(
   return name || email || "Profile";
 }
 
-export default function Profile() {
+export default function Profile({ embedded = false, onOpenDetail }: { embedded?: boolean; onOpenDetail?: () => void } = {}) {
+  const [panelRequest, setPanelRequest] = useState<ProfilePanelRequest>();
   const { signOut, user } = useAuth();
   const { profile, loading, error } = useProfile();
   const displayName = getDisplayName(profile, user?.email);
@@ -34,27 +38,24 @@ export default function Profile() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <AppHeading level={1} as="h1">Profile</AppHeading>
-          {loading && <LoadingIndicator variant="inline" label="Loading profile..." />}
-        </div>
-        <Button asChild>
-          <Link to="/settings/profile">
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit profile
-          </Link>
-        </Button>
-      </div>
+      {!embedded && (
+        <PageHeader title="Profile" profilePanelRequest={panelRequest} action={
+          <ProfileActions
+            onPreferences={() => setPanelRequest({ view: "Account preferences" })}
+            onEdit={() => setPanelRequest({ view: "Edit profile" })}
+          />
+        } />
+      )}
+      {loading && <LoadingIndicator variant="inline" label="Loading profile..." />}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      <Card>
+      <Card data-flat-panel-card>
         <CardHeader>
           <div className="flex items-center gap-4">
             <ProfileAvatar profile={profile} email={user?.email} className="h-16 w-16 text-lg" />
             <div className="min-w-0">
-              <CardTitle className="truncate text-xl">{displayName}</CardTitle>
+              <CardTitle className="truncate text-xl italic">{displayName}</CardTitle>
               {user?.email && <p className="truncate text-sm text-muted-foreground">{user.email}</p>}
             </div>
           </div>
@@ -74,12 +75,14 @@ export default function Profile() {
         )}
       </Card>
 
-      <div className="flex justify-end">
+      <ProfileFavoriteStatsSection favorites={profile ?? {}} onOpenDetail={onOpenDetail} />
+
+      {!embedded && <div className="flex justify-end">
         <Button type="button" variant="destructive" onClick={() => void signOut()}>
           <LogOut className="mr-2 h-4 w-4" />
           Log out
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }
