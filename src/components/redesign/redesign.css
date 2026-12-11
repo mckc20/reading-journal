@@ -133,25 +133,39 @@
   min-height: 150px;
   padding: clamp(14px, 4%, 24px);
   border-radius: 16px;
-  background: var(--rj-commitment-surface, var(--rj-blue, #93abb3));
-  color: #fff;
+  --rj-commitment-tint: var(--palette-canvas, #fff);
+  --rj-commitment-band: #ffffff29;
+  --rj-commitment-tint-amount: 65%;
+  --rj-commitment-completed-tint: 40%;
+  background: color-mix(in srgb, var(--rj-commitment-surface), var(--rj-commitment-tint) var(--rj-commitment-tint-amount));
+  color: var(--palette-text, #201921);
   text-align: left;
 }
-.rj-goal-card { --rj-commitment-surface: #8c546d; }
-:is(.dark, .rj-contrast-enhanced) .rj-plan-card { --rj-commitment-surface: #405963; }
-:is(.dark, .rj-contrast-enhanced) .rj-goal-card { --rj-commitment-surface: #75435b; }
-@media (prefers-contrast: more) {
-  .rj-plan-card { --rj-commitment-surface: #405963; }
-  .rj-goal-card { --rj-commitment-surface: #75435b; }
+.rj-goal-card {
+  --rj-commitment-surface: var(--palette-goal, #8c546d);
+  --rj-light-yellow: color-mix(in srgb, currentColor 32%, transparent);
+  --rj-commitment-ring-progress: currentColor;
 }
-.rj-goal-card[data-inactive] { --rj-commitment-surface: #75626b; }
-.rj-plan-card[data-inactive] { --rj-commitment-surface: #61727d; }
+.rj-plan-card { --rj-commitment-surface: var(--palette-plan, #506f88); }
+:is(.dark, .rj-contrast-enhanced) :is(.rj-goal-card, .rj-plan-card) {
+  --rj-commitment-tint: #000;
+  --rj-commitment-band: #0000001f;
+  --rj-commitment-tint-amount: 0%;
+  --rj-commitment-completed-tint: 22%;
+  color: #fff;
+}
+.rj-contrast-enhanced :is(.rj-goal-card, .rj-plan-card) {
+  --rj-commitment-tint-amount: 10%;
+}
+:is(.rj-goal-card, .rj-plan-card)[data-completed] {
+  --rj-commitment-tint-amount: var(--rj-commitment-completed-tint);
+}
 :is(a, button):is(.rj-goal-card, .rj-plan-card):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
 .rj-eyebrow { display: block; text-transform: uppercase; letter-spacing: .16em; font-size: 10px; }
-.rj-card-band { position: absolute; inset: auto clamp(12px, 4%, 24px) clamp(14px, 4.5%, 26px); height: clamp(42px, 16cqw, 60px); border-radius: 16px; background: #ffffff29; z-index: -1; }
+.rj-card-band { position: absolute; inset: auto clamp(12px, 4%, 24px) clamp(14px, 4.5%, 26px); height: clamp(42px, 16cqw, 60px); border-radius: 16px; background: var(--rj-commitment-band); z-index: -1; }
 .rj-commitment-copy { grid-area: 1 / 1; display: block; min-width: 0; }
 .rj-commitment-copy > .rj-eyebrow { font-size: clamp(9px, 3cqw, 12px); }
 .rj-commitment-title { display: block; margin-top: 2px; font: italic 400 clamp(19px, 8cqw, 36px)/1.16 var(--font-display); overflow-wrap: anywhere; }
@@ -162,7 +176,7 @@
 .rj-goal-target { font: 400 clamp(17px, 7cqw, 34px)/1 var(--font-display); }
 .rj-goal-unit { margin-inline-start: 4px; font-size: clamp(11px, 4.5cqw, 22px); }
 .rj-goal-ring { grid-area: 1 / 2 / span 2; align-self: center; display: block; width: 100%; height: auto; }
-.rj-card-arrow { position: absolute; bottom: clamp(10px, 4%, 20px); right: clamp(13px, 4%, 24px); color: #f5eee4; stroke-width: 3; }
+.rj-card-arrow { position: absolute; bottom: clamp(10px, 4%, 20px); right: clamp(13px, 4%, 24px); color: inherit; stroke-width: 3; }
 :is(a, button):is(.rj-goal-card, .rj-plan-card):hover .rj-card-arrow { transform: translateX(2px); }
 .rj-plan-card { grid-template-columns: minmax(0, 1fr) clamp(48px, 23%, 109px); row-gap: 14px; padding-inline-end: clamp(26px, 10%, 60px); }
 .rj-plan-card .rj-plan-cover { grid-area: 1 / 2 / span 2; align-self: center; border-radius: 6px; box-shadow: none; }
@@ -178,13 +192,7 @@
   min-height: 48px;
   padding: 8px 12px;
   border-radius: 12px;
-  color: #172f38;
   font-family: var(--font-body);
-}
-:is(.dark, .rj-contrast-enhanced) .rj-plan-card[data-compact] { color: #fff; }
-.rj-plan-card[data-compact][data-inactive] { color: #fff; }
-@media (prefers-contrast: more) {
-  .rj-plan-card[data-compact] { color: #fff; }
 }
 .rj-plan-card[data-compact] .rj-commitment-title { margin: 0; font: 650 14px/1.3 var(--font-body); }
 .rj-plan-card[data-compact] .rj-plan-date {
@@ -192,7 +200,7 @@
   align-self: center;
   padding: 4px 8px;
   border-radius: 6px;
-  background: #ffffff29;
+  background: var(--rj-commitment-band);
   font: 500 12px/1.4 var(--font-body);
 }
 .rj-plan-compact-summary { grid-area: 2 / 1 / 3 / -1; font: 500 12px/1.4 var(--font-body); }

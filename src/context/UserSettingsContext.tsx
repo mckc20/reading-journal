@@ -3,7 +3,9 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -39,15 +41,22 @@ interface UserSettingsContextValue {
 const UserSettingsContext = createContext<UserSettingsContextValue | null>(null);
 
 export function UserSettingsProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const { setTheme } = useTheme();
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.id;
+  const { setAppearance, previewAppearance } = useTheme();
+  const activeUserId = useRef(userId);
+
+  useLayoutEffect(() => {
+    activeUserId.current = userId;
+  }, [userId]);
+
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refreshSettings = useCallback(async () => {
-    if (!user) {
+    if (!userId) {
       setSettings(null);
       setLoading(false);
       setError(null);
@@ -58,44 +67,57 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const nextSettings = await getMySettings();
+      if (activeUserId.current !== userId || nextSettings.user_id !== userId) return null;
       setSettings(nextSettings);
       return nextSettings;
     } catch (settingsError) {
-      setError(getErrorMessage(settingsError, "Could not load settings."));
+      if (activeUserId.current === userId) setError(getErrorMessage(settingsError, "Could not load settings."));
       throw settingsError;
     } finally {
-      setLoading(false);
+      if (activeUserId.current === userId) setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    void refreshSettings();
+    setSaving(false);
+    void refreshSettings().catch(() => undefined);
   }, [refreshSettings]);
 
   useEffect(() => {
-    if (!settings) return;
-    setTheme(settings.appearance.theme);
-  }, [setTheme, settings?.appearance.theme]);
+    if (userId && settings?.user_id === userId) {
+      setAppearance(settings.appearance);
+    } else if (!authLoading && !userId) {
+      setAppearance({ color_theme: "current" });
+    }
+  }, [authLoading, setAppearance, settings, userId]);
 
   const saveSettings = useCallback(
     async (update: UserSettingsUpdate) => {
-      if (!user) throw new Error("You must be signed in.");
+      if (!userId) throw new Error("You must be signed in.");
+      const appearanceUpdate = update.appearance;
+      const shouldPreview = appearanceUpdate?.theme !== undefined || appearanceUpdate?.color_theme !== undefined;
 
       setSaving(true);
       setError(null);
+      if (shouldPreview && appearanceUpdate) previewAppearance(appearanceUpdate);
       try {
         const savedSettings = await upsertMySettings(update);
-        setSettings(savedSettings);
-        setTheme(savedSettings.appearance.theme);
+        if (activeUserId.current === userId && savedSettings.user_id === userId) {
+          setSettings(savedSettings);
+          setAppearance(savedSettings.appearance);
+        }
         return savedSettings;
       } catch (settingsError) {
-        setError(getErrorMessage(settingsError, "Could not save settings."));
+        if (activeUserId.current === userId) {
+          if (shouldPreview) previewAppearance(null);
+          setError(getErrorMessage(settingsError, "Could not save settings."));
+        }
         throw settingsError;
       } finally {
-        setSaving(false);
+        if (activeUserId.current === userId) setSaving(false);
       }
     },
-    [setTheme, user],
+    [previewAppearance, setAppearance, userId],
   );
 
   const saveSettingsSection = useCallback(

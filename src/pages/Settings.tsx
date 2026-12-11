@@ -55,6 +55,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth, useProfile, useTheme, useUserSettings } from "@/context";
+import { colorThemes, isDarkOnlyColorTheme, type ColorTheme } from "@/lib/colorThemes";
 import { useGenresContext } from "@/context/GenresContext";
 import { getErrorMessage } from "@/lib/profiles";
 import { flattenGenreTree, isGenreRoot } from "@/lib/genres";
@@ -119,6 +120,7 @@ type ProfileSettingsForm = {
 type SelectOption<TValue extends string> = {
   value: TValue;
   label: string;
+  swatch?: ColorTheme;
 };
 
 const APP_VERSION = "0.0.0";
@@ -151,6 +153,8 @@ const themeOptions = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] satisfies Array<SelectOption<AppearanceSettingsValues["theme"]>>;
+
+const colorThemeOptions = colorThemes.map(({ value, label }) => ({ value, label, swatch: value }));
 
 const accentColorOptions = [
   { value: "default", label: "Default" },
@@ -343,20 +347,32 @@ function SelectSetting<TValue extends string>({
   options,
   onChange,
   disabled,
+  label,
+  swatchMode = "light",
 }: {
   value: TValue;
   options: Array<SelectOption<TValue>>;
   onChange: (value: TValue) => void;
   disabled?: boolean;
+  label?: string;
+  swatchMode?: "light" | "dark";
 }) {
   return (
     <Select value={value} onValueChange={(nextValue) => onChange(nextValue as TValue)} disabled={disabled}>
-      <SelectTrigger className="w-full sm:w-52">
+      <SelectTrigger className="w-full sm:w-52" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>
+            {option.swatch && (
+              <span
+                aria-hidden="true"
+                className="inline-block size-3 shrink-0 rounded-full border border-current bg-[var(--palette-primary,#98536f)]"
+                data-color-theme={option.swatch}
+                data-color-mode={isDarkOnlyColorTheme(option.swatch) ? "dark" : swatchMode}
+              />
+            )}
             {option.label}
           </SelectItem>
         ))}
@@ -613,14 +629,18 @@ function ProfileSettings() {
 }
 
 function AppearanceSettings() {
-  const { setTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
   const { settings, loading, saving, error, saveSettingsSection } = useUserSettings();
   const appearance = settings?.appearance ?? DEFAULT_APPEARANCE_SETTINGS;
   const disabled = loading || saving;
+  const darkOnly = isDarkOnlyColorTheme(appearance.color_theme);
 
   async function saveAppearance(update: Partial<AppearanceSettingsValues>) {
-    if (update.theme) setTheme(update.theme);
-    await saveSettingsSection("appearance", update);
+    try {
+      await saveSettingsSection("appearance", update);
+    } catch {
+      // The settings provider restores the saved appearance and exposes the error.
+    }
   }
 
   return (
@@ -632,11 +652,22 @@ function AppearanceSettings() {
       <div className="space-y-4">
         {error && <p className="text-sm text-destructive">{error}</p>}
         <SettingsRows>
-          <SettingRow title="Theme">
+          <SettingRow title="Color theme">
             <SelectSetting
-              value={appearance.theme}
-              options={themeOptions}
+              label="Color theme"
+              value={appearance.color_theme}
+              options={colorThemeOptions}
+              swatchMode={resolvedTheme}
               disabled={disabled}
+              onChange={(color_theme) => void saveAppearance({ color_theme })}
+            />
+          </SettingRow>
+          <SettingRow title="Mode">
+            <SelectSetting
+              label="Mode"
+              value={darkOnly ? "dark" : appearance.theme}
+              options={darkOnly ? [{ value: "dark", label: "Dark only" }] : themeOptions}
+              disabled={disabled || darkOnly}
               onChange={(theme) => void saveAppearance({ theme })}
             />
           </SettingRow>

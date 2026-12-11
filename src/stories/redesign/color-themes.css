@@ -1,0 +1,24 @@
+.rj-theme-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 12px 20px;
+  justify-content: center;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.rj-theme-picker > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rj-theme-picker select {
+  min-height: 44px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  padding: 0 8px;
+  background: var(--background);
+  color: var(--foreground);
+}

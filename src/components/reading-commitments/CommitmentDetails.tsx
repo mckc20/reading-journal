@@ -167,7 +167,7 @@ export function GoalDetailsCard({ goal, progress, books, today, focusAfterRemove
 
   return (
     <CommitmentDetailsDialog
-      trigger={<GoalCard goal={card} inactive={progress.phase === "past" || progress.met} aria-description={status} />}
+      trigger={<GoalCard goal={card} aria-description={status} />}
       kind="goal" id={goal.id} title="Reading goal"
       description={card.periodLabel} editLabel="Edit goal" edit={actions => <GoalForm goal={goal} actions={actions} />}
       focusAfterRemove={focusAfterRemove}>
@@ -262,7 +262,7 @@ export function PlanDetailsCard({ item, focusAfterRemove, compact }: {
   return (
     <CommitmentDetailsDialog
       trigger={<PlanCard book={{ title: name, cover }} date={date} kind={start ? "start" : "finish"}
-        completed={completed} past={past} compact={compact} compactSummary={scheduleSummary} aria-description={status} />}
+        completed={completed} compact={compact} compactSummary={scheduleSummary} aria-description={status} />}
       kind="plan" id={plan.id} title="Reading plan" description={name}
       editLabel="Edit plan" editDescription={name} edit={actions => <PlanEditor plan={plan} actions={actions} />}
       focusAfterRemove={focusAfterRemove}>
