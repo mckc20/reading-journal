@@ -55,6 +55,7 @@
 .rj-custom-collection-title-row { flex-wrap: nowrap; align-items: flex-start; }
 .rj-collection-title-row h1:focus { outline: none; }
 .rj-collection-title-actions > button { min-height: 44px; }
+.rj-collection-title-actions > [data-slot='dialog-trigger'] { border-radius: 999px; box-shadow: none; }
 .rj-collection-book-tools > button { min-height: 44px; }
 .rj-collection-book-tools .rj-library-search label { overflow-wrap: anywhere; }
 .rj-collection-book-field { display: grid; min-width: 0; gap: 8px; }

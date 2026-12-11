@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, Library, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import { LibrarySortControl } from './LibrarySortControl';
 import type { LibraryContentProps, LibraryPreviewBook } from './LibraryPreview';
 
 export interface CollectionActions {
+  toReadPicker?: ReactNode;
   onCreateBook: (collection: CollectionId, trigger: HTMLElement) => void;
   onCreateCustomBook?: OpenCollectionBookForm;
   onAddBook: (collection: CollectionId, bookId: string) => Promise<void>;
@@ -62,6 +63,7 @@ export function CollectionDetail({
   const menuAction = useRef<(() => void) | null>(null);
   const needle = query.trim().toLocaleLowerCase();
   const builtIn = typeof collection === 'string' ? collection : undefined;
+  const isToRead = builtIn === 'To Read';
   const title = typeof collection === 'string' ? collection : collection.name;
   const members = useMemo(() => builtIn ? books.filter(book => belongsToCollection(builtIn, book)) : customBooks,
     [builtIn, books, customBooks]);
@@ -131,7 +133,8 @@ export function CollectionDetail({
           </div>
         </div>
         <div className="rj-collection-title-actions">
-          {builtIn && <DropdownMenu.Root modal={false} onOpenChange={open => { if (open) menuAction.current = null; }}>
+          {isToRead && actions.toReadPicker}
+          {builtIn && !isToRead && <DropdownMenu.Root modal={false} onOpenChange={open => { if (open) menuAction.current = null; }}>
             <DropdownMenu.Trigger asChild><Button ref={addTrigger}><Plus aria-hidden="true" />Add book</Button></DropdownMenu.Trigger>
             <DropdownMenu.Content className="rj-add-menu" align="end" sideOffset={6} onCloseAutoFocus={handleMenuCloseAutoFocus}>
               <DropdownMenu.Item onSelect={() => {
@@ -194,8 +197,9 @@ export function CollectionDetail({
         {!visible.length && !collectionLoading && !collectionError && (needle || chips.length > 0
           ? <EmptyState title={builtIn ? 'No books found' : 'No items found'} message="Try another search or clear the filters."
             action={<Button variant="outline" onClick={() => { setQuery(''); clearFilters(); }}>Clear search and filters</Button>} />
-          : <EmptyState title={builtIn ? 'No books here yet' : 'This collection is empty'} message={builtIn
-            ? 'Use Add book to add to this collection.'
+          : <EmptyState title={builtIn ? 'No books here yet' : 'This collection is empty'} message={isToRead
+            ? 'Mark a book as To Read to add it to this collection.'
+            : builtIn ? 'Use Add book to add to this collection.'
             : 'Use Edit collection in the collection actions menu to add books or series.'} />)}
       </>}
     </CollectionSearch>

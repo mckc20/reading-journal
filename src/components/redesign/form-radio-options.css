@@ -5,4 +5,4 @@
 .rj-form-radio-options input { accent-color: var(--ring); }
 .rj-form-radio-options--compact { gap: 6px; }
 .rj-form-radio-options--compact label { min-height: 42px; gap: 5px; padding: 5px 7px; font-size: 13px; white-space: nowrap; }
-.rj-form-options-box { display: grid; gap: 12px; padding: 18px; background: var(--rj-warm, var(--surface-sunken)); border-radius: 18px; min-width: 0; }
+.rj-form-options-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; background: var(--rj-warm, var(--surface-sunken)); border-radius: 18px; min-width: 0; }
