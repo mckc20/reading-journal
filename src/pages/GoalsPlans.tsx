@@ -70,8 +70,8 @@ function PlansSection({ plans, books, series, today }: { plans: ReadingPlan[]; b
         <PlanDialog books={books} series={series} trigger={<Button className="min-h-11">Add plan</Button>} />
       </div>
       {current.length ? <ul className={commitmentGrid}>{current.map(renderItem)}</ul>
-        : <p className="text-muted-foreground">{plans.length ? "No open plans." : "Choose a book or series volumes and set a date to start or finish."}</p>}
-      {past.length > 0 && <PastCommitments label={`${past.some(item => item.start) ? "Completed" : "Finished"} plans (${past.length})`} initiallyOpen>{past.map(renderItem)}</PastCommitments>}
+        : <p className="text-muted-foreground">{plans.length ? "No open plans." : "Set a date to start or finish a book or series, or to reach a point in a book."}</p>}
+      {past.length > 0 && <PastCommitments label={`${past.some(item => item.start || item.point) ? "Completed" : "Finished"} plans (${past.length})`} initiallyOpen>{past.map(renderItem)}</PastCommitments>}
     </section>
   );
 }

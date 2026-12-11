@@ -1,9 +1,9 @@
 import { supabase } from "@/lib/supabase";
 import { readSupabasePages } from "./supabasePagination";
-import type { GoalFields, ReadingGoal, ReadingPlan, ReadingPlanDates, ReadingPlanSelection } from "./readingCommitments";
+import type { GoalFields, PointTarget, ReadingGoal, ReadingPlan, ReadingPlanDates, ReadingPlanSelection } from "./readingCommitments";
 
 const goalFields = "id,period,start_date,end_date,minimum_books,stretch_books";
-const planFields = "id,book_id,series_id,volume_ids,start_date,deadline,target_start_date";
+const planFields = "id,book_id,series_id,volume_ids,start_date,deadline,target_start_date,target_unit,target_value";
 export const readingCommitmentsChanged = "reading-commitments-changed";
 
 export function fetchReadingPlans(userId: string, signal: AbortSignal, subject?: { kind: "book" | "series"; id: string }) {
@@ -31,18 +31,22 @@ export async function saveReadingGoal(fields: GoalFields, id?: string) {
   notifyReadingCommitmentsChanged();
 }
 
-export async function createReadingPlan(dates: ReadingPlanDates, selection: ReadingPlanSelection) {
-  const fields = { ...dates, ...selection, reader_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+export async function createReadingPlan(dates: ReadingPlanDates, selection: ReadingPlanSelection, target?: PointTarget) {
+  const fields = { ...dates, ...selection, ...target, reader_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
   const { error } = await supabase.from("reading_plans").insert(fields).select("id").single();
   if (error) throw error;
   notifyReadingCommitmentsChanged();
 }
 
-export async function updateReadingPlan(id: string, dates: ReadingPlanDates, volumeIds?: readonly string[]) {
+export async function updateReadingPlan(id: string, dates: ReadingPlanDates, changes?: {
+  volumeIds?: readonly string[];
+  target?: PointTarget;
+}) {
   const dateField = dates.deadline === null ? { target_start_date: dates.target_start_date } : { deadline: dates.deadline };
   const fields = {
     ...dateField,
-    ...(volumeIds && { volume_ids: volumeIds }),
+    ...(changes?.volumeIds && { volume_ids: changes.volumeIds }),
+    ...changes?.target,
     reader_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
   const { error } = await supabase.from("reading_plans").update(fields).eq("id", id).select("id").single();

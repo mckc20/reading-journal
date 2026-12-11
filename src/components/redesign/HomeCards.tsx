@@ -133,7 +133,9 @@ export const PlanCard = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'
   completed?: boolean;
   compact?: boolean;
   compactSummary?: string;
-}>(function PlanCard({ book, kind, date, onOpen, completed, compact, compactSummary, ...buttonProps }, ref) {
+  targetLabel?: string;
+  statusLabel?: string;
+}>(function PlanCard({ book, kind, date, onOpen, completed, compact, compactSummary, targetLabel, statusLabel, ...buttonProps }, ref) {
   const plannedDate = new Date(`${date}T12:00:00Z`);
   const dateParts = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).formatToParts(plannedDate);
   const month = dateParts.find(part => part.type === 'month')?.value;
@@ -142,15 +144,16 @@ export const PlanCard = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'
   return <button {...buttonProps} className="rj-plan-card" data-compact={compact || undefined} data-completed={completed || undefined}
     type="button" ref={ref} onClick={onOpen ?? buttonProps.onClick}>
     {compact ? <>
-      <span className="rj-commitment-title">{kind === 'start' ? 'Start reading' : 'Finish reading'}</span>
+      <span className="rj-commitment-title">{targetLabel ? `Reach ${targetLabel}` : kind === 'start' ? 'Start reading' : 'Finish reading'}</span>
       <time className="rj-plan-date" dateTime={date}>
         {kind === 'start' ? 'On' : 'By'} {plannedDate.getUTCDate()} {month} {year}
       </time>
       {compactSummary && <span className="rj-plan-compact-summary">{compactSummary}</span>}
     </> : <>
     <span className="rj-commitment-copy">
-      <span className="rj-eyebrow">You {completed ? 'planned' : 'are planning'} to {kind}</span>
+      <span className="rj-eyebrow">{targetLabel ? `Reach ${targetLabel}` : `You ${completed ? 'planned' : 'are planning'} to ${kind}`}</span>
       <span className="rj-commitment-title">{book.title}</span>
+      {statusLabel && <span className="mt-1 block text-xs">{statusLabel}</span>}
     </span>
     <span className="rj-card-band" aria-hidden="true" />
     <time className="rj-plan-date" dateTime={date}>

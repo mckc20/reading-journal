@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { formatMediumDate } from "../src/lib/dateDisplay";
-import { getHomeCommitments, getNewReadingMilestones } from "../src/lib/readingCommitmentCards";
+import { getHomeCommitments, getNewReadingMilestones, getPlanCards } from "../src/lib/readingCommitmentCards";
 import {
   getGoalProgress, getPlanProgress, getPointPlanProgress, getStartPlanProgress, inclusiveDays, isPlanEligible, isStartPlanEligible,
   resolveGoalPeriod, validateGoalTarget, type GoalFields, type ReadingGoal, type ReadingPlan,
@@ -255,6 +255,30 @@ test("percentages round up and adjust to the book total while page targets stay 
     assert.equal(result.issue, issue);
     assert.equal(result.pace, null);
   }
+});
+
+test("reaching a target completes the plan without a completion date and a correction reopens it", () => {
+  const point: ReadingPlan = {
+    ...plan, id: "point", book_id: reading.id, series_id: null, volume_ids: null,
+    target_start_date: null, target_unit: "page", target_value: 150,
+  };
+  const book: Book = { ...reading, authors: [], is_favorite: false, user_id: "reader", created_at: "2026-03-01" };
+  const reached = { ...book, current_page: 150 };
+  const today = "2026-03-27";
+  const [complete] = getPlanCards([point], [reached], [], today);
+  assert.equal(complete.completed, true);
+  assert.equal(complete.completionDate, null);
+  assert.equal(complete.finish, null);
+  assert.deepEqual(getHomeCommitments([], [point], [reached], [], today), []);
+  assert.deepEqual(getNewReadingMilestones([], [point], [], [book], [reached], today), []);
+  const [reopened] = getPlanCards([point], [book], [], today);
+  assert.equal(reopened.completed, false);
+  assert.equal(reopened.point?.pace, 24);
+  assert.equal(getHomeCommitments([], [point], [book], [], today).length, 1);
+  assert.equal(getPlanCards([point], [book], [], "2026-03-30")[0].overdue, true);
+  const [unavailable] = getPlanCards([point], [{ ...book, status: "Wishlist" }], [], today);
+  assert.equal(unavailable.title, undefined);
+  assert.equal(unavailable.point?.issue, "unavailable");
 });
 
 test("reads complete library counts across capped response pages", async () => {

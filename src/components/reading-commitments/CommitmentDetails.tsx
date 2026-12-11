@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { getGoalCardData, type getPlanCards } from "@/lib/readingCommitmentCards";
+import { formatPointPlanPace, getGoalCardData, type getPlanCards } from "@/lib/readingCommitmentCards";
 import { getGoalFinishedBooks, type getGoalProgress, type ReadingGoal } from "@/lib/readingCommitments";
 import { deleteReadingCommitment } from "@/lib/readingCommitmentsStore";
 import type { Book } from "@/types";
@@ -189,23 +189,27 @@ export function GoalDetailsCard({ goal, progress, books, today, focusAfterRemove
   );
 }
 
-function PlanReadingSummary({ item, name, scheduleSummary, openDetails }: {
+function PlanReadingSummary({ item, name, scheduleSummary, targetLabel, pointStatus, pointIssue, openDetails }: {
   item: ReturnType<typeof getPlanCards>[number];
   name: string;
   scheduleSummary?: string;
+  targetLabel?: string;
+  pointStatus?: string;
+  pointIssue?: string;
   openDetails: DetailLinkHandler;
 }) {
-  const { plan, selection, title, cover, finish, start, date } = item;
+  const { plan, selection, title, cover, finish, start, point, date } = item;
   const isSeries = plan.series_id !== null;
   const subject = isSeries ? "series" : "book";
-  const book = isSeries ? undefined : selection[0];
+  const book = isSeries || point?.issue === "unavailable" ? undefined : selection[0];
   const detailPath = book ? `/books/${book.id}` : plan.series_id && title ? `/series/${plan.series_id}` : null;
-  const currentPage = book?.status === "Finished" ? book.total_pages ?? book.current_page : book?.current_page;
+  const currentPage = !point && book?.status === "Finished" ? book.total_pages ?? book.current_page : book?.current_page;
   const facts = [
     { label: "Plan created", value: <time dateTime={plan.start_date}>{formatCommitmentDate(plan.start_date)}</time> },
     { label: start ? "Planned start" : "Deadline", value: <time dateTime={date}>{formatCommitmentDate(date)}</time> },
   ];
-  if (book?.status === "Finished" && book.date_finished) {
+  if (targetLabel) facts.push({ label: "Target", value: <span>{targetLabel}</span> });
+  if (!point && book?.status === "Finished" && book.date_finished) {
     facts.push({ label: "Finished", value: <time dateTime={book.date_finished}>{formatCommitmentDate(book.date_finished)}</time> });
   }
 
@@ -219,13 +223,19 @@ function PlanReadingSummary({ item, name, scheduleSummary, openDetails }: {
         currentPage: currentPage ?? 0,
         totalPages: book?.total_pages,
       }} titleLink={detailPath && <Link {...detailLink(detailPath, openDetails)} className={planDetailLinkClass}>{name}</Link>}
-      eyebrow={`${start ? "Start reading" : "Planned to finish"} the ${subject}`} facts={facts} showPages={false}>
+      eyebrow={point ? "Reach a point" : `${start ? "Start reading" : "Planned to finish"} the ${subject}`} facts={facts} showPages={false}>
         {start && <div className="mt-3">
           <Badge variant={start.actualStart ? "secondary" : "outline"} className="normal-case tracking-normal">
             {start.actualStart ? "Done" : "Not done"}
           </Badge>
         </div>}
       </ProgressBookSummary>
+      {point && <section aria-label="Plan progress" className="mt-4 space-y-2 rounded-xl border border-border bg-muted/50 p-3 text-xs">
+        {pointStatus && <p className="font-medium">{pointStatus}</p>}
+        {scheduleSummary && <p>{scheduleSummary}</p>}
+        {pointIssue && <p>{pointIssue}</p>}
+        {book && <BookProgress currentPage={currentPage} totalPages={book.total_pages} />}
+      </section>}
       {finish && <section aria-label="Plan progress" className="mt-4 space-y-2 rounded-xl border border-border bg-muted/50 p-3 text-xs">
         {scheduleSummary && <p className="font-medium">{scheduleSummary}</p>}
         {finish.status === "overdue" && <p>Overdue</p>}
@@ -252,22 +262,31 @@ export function PlanDetailsCard({ item, focusAfterRemove, compact }: {
   focusAfterRemove: () => void;
   compact?: boolean;
 }) {
-  const { plan, selection, title, cover, finish, start, date, completed, past, overdue } = item;
+  const { plan, selection, title, cover, finish, start, point, date, completed, past, overdue } = item;
   const isSeries = plan.series_id !== null;
   const name = title ?? (isSeries ? "Series unavailable" : "Book unavailable");
   const status = completed ? "Completed plan" : overdue ? "Overdue plan" : past ? "Past plan" : undefined;
-  const scheduleSummary = finish?.status === "active"
+  const targetLabel = plan.target_unit === "page" ? `page ${plan.target_value}`
+    : plan.target_unit === "percentage" ? `${plan.target_value}%${point?.targetPage != null ? ` (page ${point.targetPage})` : ""}`
+      : undefined;
+  const pointStatus = point?.status === "reached" ? "Target reached" : point?.status === "overdue" ? "Overdue" : undefined;
+  const pointIssue = point?.issue === "missing-total" ? "Add a total page count for this book to see the daily pace."
+    : point?.issue === "out-of-range" ? "Edit the target to fit the book’s current total pages."
+      : point?.issue === "unavailable" ? "This book is unavailable in your library." : undefined;
+  const scheduleSummary = point ? formatPointPlanPace(point) : finish?.status === "active"
     ? `${finish.daysLeft} ${finish.daysLeft === 1 ? "day" : "days"} left${finish.pace === null ? "" : ` · ${finish.pace} pages/day`}`
     : undefined;
   return (
     <CommitmentDetailsDialog
       trigger={<PlanCard book={{ title: name, cover }} date={date} kind={start ? "start" : "finish"}
-        completed={completed} compact={compact} compactSummary={scheduleSummary} aria-description={status} />}
+        completed={completed} compact={compact} compactSummary={scheduleSummary ?? pointIssue}
+        targetLabel={targetLabel} statusLabel={pointStatus} aria-description={pointStatus ? undefined : status} />}
       kind="plan" id={plan.id} title="Reading plan" description={name}
       editLabel="Edit plan" editDescription={name} edit={actions => <PlanEditor plan={plan} actions={actions} />}
       focusAfterRemove={focusAfterRemove}>
       {openDetails => <>
-        <PlanReadingSummary item={item} name={name} scheduleSummary={scheduleSummary} openDetails={openDetails} />
+        <PlanReadingSummary item={item} name={name} scheduleSummary={scheduleSummary} targetLabel={targetLabel}
+          pointStatus={pointStatus} pointIssue={pointIssue} openDetails={openDetails} />
         {isSeries && <section className="space-y-2">
           <h3 className="font-medium">Selected volumes</h3>
           <ul className="max-h-40 divide-y overflow-y-auto overscroll-contain">
