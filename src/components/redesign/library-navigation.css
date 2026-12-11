@@ -37,17 +37,6 @@
 @media (hover: hover) {
   .rj-library-collections [role="tab"]:not([data-highlighted]):hover { background: var(--surface-hover); }
 }
-.rj-library-tab-layout > .rj-library-heading {
-  padding-block: calc(26px + env(safe-area-inset-top)) 22px;
-}
-
-.rj-library-tab-layout > .rj-library-heading h1 {
-  font: italic 34px/1.15 var(--font-display);
-  min-height: 50px;
-  display: flex;
-  align-items: center;
-}
-
 .rj-home-shell:has(main .rj-library-tab-layout) > .rj-app-header {
   position: static;
   display: block;

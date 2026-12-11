@@ -4,42 +4,30 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Link, matchPath, UNSAFE_LocationContext, useLocation, useNavigate, useNavigationType, useOutlet } from "react-router-dom";
 import {
   BarChart3,
-  Bell,
-  Clock3,
   Home,
   Library,
-  Menu,
-  MessageSquare,
   Feather,
-  Settings,
-  Sparkles,
-  Target,
-  UserRound,
   type LucideIcon,
 } from "lucide-react";
 import readingJournalLogo from "@/assets/rj-logo-transparent.png";
-import { DropdownMenu } from "radix-ui";
 import { addMenuOptions, CreateLauncher, type CreateDestination } from "@/components/redesign/HomeShell";
 import "@/components/redesign/redesign.css";
 import "@/components/redesign/app-theme.css";
+import ProfilePanel from "@/components/profile/ProfilePanel";
 import { SlidingIndicator } from "@/components/ui/sliding-indicator";
-import { Button } from "@/components/ui/button";
 import { AuthorsProvider } from "@/context/AuthorsContext";
 import { BooksProvider } from "@/context/BooksContext";
 import { GenresProvider } from "@/context/GenresContext";
 import { ProfileProvider } from "@/context/ProfileContext";
 import { RecommendationsProvider } from "@/context/RecommendationsContext";
-import { useAuth, useUserSettings } from "@/context";
-import { getChatNotifications, markChatNotificationRead } from "@/lib/chatNotifications";
+import { useAuth } from "@/context";
 import { wishlistCollectionPath } from "@/lib/libraryCollections";
 import { getLibraryTab } from "@/lib/libraryTabs";
-import { DEFAULT_NOTIFICATION_SETTINGS } from "@/lib/userSettings";
-import { supabase } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 import type { BookTitleSearchResult } from "@/lib/bookLookup";
 import ReleaseNotesDialog from "./ReleaseNotesDialog";
 import ReadingCelebration from "./ReadingCelebration";
-import type { Book, ChatMessageNotification } from "@/types";
+import type { Book } from "@/types";
 import type { RecommendationItem } from "@/types/recommendations";
 
 const AddBookDialog = lazy(() => import("./AddBookDialog"));
@@ -119,22 +107,16 @@ const primaryNavLinks: NavLink[] = [
   { to: "/library", label: "Library", icon: Library },
   { to: "/library/journal", label: "Journal", icon: Feather },
   { to: "/statistics", label: "Insights", icon: BarChart3 },
-  { to: "/profile", label: "Profile", icon: UserRound },
 ];
 
-const moreNavLinks: NavLink[] = [
-  { to: "/reading-history", label: "Reading History", icon: Clock3 },
-  { to: "/wrap-ups", label: "Wrap-Ups", icon: Sparkles },
-  { to: "/goals-plans", label: "Goals & Plans", icon: Target },
-  { to: "/messages", label: "Messages", icon: MessageSquare },
-  { to: "/settings", label: "Settings", icon: Settings },
-];
+function hasPageHeader(pathname: string) {
+  return pathname === "/" || /^\/(?:library\/journal|statistics|reading-history|wrap-ups|goals-plans|profile|settings|help|changelog)(?:\/|$)/.test(pathname);
+}
 
 function getPrimaryRoute(pathname: string) {
   if (matchPath("/books/recommendation/:candidateKey", pathname)) return "/";
   if (pathname === "/" || pathname === "/statistics") return pathname;
   if (pathname === "/library/journal" || pathname.startsWith("/journal/")) return "/library/journal";
-  if (pathname === "/profile" || pathname.startsWith("/profiles/")) return "/profile";
   if (/^\/(library|books|series|authors|genres)(?:\/|$)/.test(pathname)) return "/library";
 }
 
@@ -330,7 +312,7 @@ function AppLayoutContent() {
 
   return (
     <>
-      <div className={cn("rj-app min-h-svh bg-background text-foreground", mainIsLibrary && "rj-app--library", detailOverlayOpen && !underlay && "rj-app--detail")}>
+      <div className={cn("rj-app min-h-svh bg-background text-foreground", mainIsLibrary && "rj-app--library", mainPage && hasPageHeader(mainPage.location.pathname) && "rj-app--page-heading", detailOverlayOpen && !underlay && "rj-app--detail")}>
         <div ref={underlayRef}>
           {mainPage && (
             <UNSAFE_LocationContext.Provider value={{ location: mainPage.location, navigationType: mainPage.navigationType }}>
@@ -475,32 +457,17 @@ function AppHeader({ pathname, addLauncher, useNativePageTransition }: {
   useNativePageTransition: boolean;
 }) {
   const activeRoute = getPrimaryRoute(pathname);
-  const isLibrary = Boolean(getLibraryTab(pathname));
+  const libraryTab = getLibraryTab(pathname);
+  const isLibrary = Boolean(libraryTab);
+  const usesPageHeader = hasPageHeader(pathname);
+  const { search } = useLocation();
+  const isCollectionDetail = libraryTab?.label === "Collections" && new URLSearchParams(search).has("collection");
   const transitionTo = (to: string) => useNativePageTransition && !window.matchMedia(reducedMotion).matches && transitionsBetweenPages(pathname, to);
-  const more = (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button size="icon-lg" variant="ghost" aria-label="More navigation"><Menu aria-hidden="true" /></Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content className="rj-add-menu rj-app-navigation-menu" align="end" sideOffset={8} collisionPadding={12}>
-          {moreNavLinks.map(({ to, label, icon: Icon }) => (
-            <DropdownMenu.Item key={to} asChild>
-              <Link to={to} viewTransition={transitionTo(to)} aria-current={pathname === to || pathname.startsWith(`${to}/`) ? "page" : undefined}>
-                <Icon size={18} aria-hidden="true" />
-                {label}
-              </Link>
-            </DropdownMenu.Item>
-          ))}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-
   return (
     <div className="rj-app-header-wrap">
       <header className="rj-app-header">
-        {!isLibrary && <Link to="/" viewTransition={transitionTo("/")} className="rj-brand" aria-label="Reading Journal home">
+        {pathname === "/messages" && <h1 className="rj-display text-[2.125rem] leading-[1.15]">Messages</h1>}
+        {!isLibrary && !usesPageHeader && pathname !== "/messages" && <Link to="/" viewTransition={transitionTo("/")} className="rj-brand" aria-label="Reading Journal home">
           <img src={readingJournalLogo} alt="" />
           <span>Reading Journal</span>
         </Link>}
@@ -513,155 +480,12 @@ function AppHeader({ pathname, addLauncher, useNativePageTransition }: {
             </Link>
           ))}
         </nav>
-        {!isLibrary && <div className="rj-header-actions">
+        {!isLibrary && !usesPageHeader && <div className="rj-header-actions">
           {addLauncher}
-          <NotificationsMenu />
-          {more}
+          <ProfilePanel />
         </div>}
+        {isCollectionDetail && <div className="rj-library-profile"><ProfilePanel /></div>}
       </header>
-    </div>
-  );
-}
-
-function NotificationsMenu() {
-  const { user } = useAuth();
-  const { settings } = useUserSettings();
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const [notifications, setNotifications] = useState<ChatMessageNotification[]>([]);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const chatNotificationsEnabled = (settings?.notifications ?? DEFAULT_NOTIFICATION_SETTINGS).chat_notifications;
-
-  useEffect(() => {
-    if (!user || !chatNotificationsEnabled) {
-      setNotifications([]);
-      return;
-    }
-
-    let cancelled = false;
-
-    function loadNotifications() {
-      void getChatNotifications()
-        .then((nextNotifications) => {
-          if (!cancelled) setNotifications(nextNotifications);
-        })
-        .catch(() => {
-          if (!cancelled) setNotifications([]);
-        });
-    }
-
-    loadNotifications();
-
-    const channel = supabase
-      .channel(`chat-notifications:${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "chat_message_notifications",
-          filter: `recipient_id=eq.${user.id}`,
-        },
-        loadNotifications,
-      )
-      .subscribe();
-
-    return () => {
-      cancelled = true;
-      void supabase.removeChannel(channel);
-    };
-  }, [chatNotificationsEnabled, user?.id]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
-
-  function openNotification(notification: ChatMessageNotification) {
-    setNotifications((current) => current.map((item) => (
-      item.id === notification.id && !item.read_at
-        ? { ...item, read_at: new Date().toISOString() }
-        : item
-    )));
-    setOpen(false);
-    void markChatNotificationRead(notification.id).catch(() => undefined);
-    navigate("/messages", { state: { preferredGroupId: notification.group_id } });
-  }
-
-  const unreadCount = notifications.filter((notification) => !notification.read_at).length;
-
-  return (
-    <div ref={menuRef} className="relative">
-      <Button
-        type="button"
-        size="icon-lg"
-        variant="ghost"
-        aria-label="Notifications"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <Bell className="h-5 w-5" />
-      </Button>
-      {unreadCount > 0 && (
-        <span
-          className="pointer-events-none absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-background"
-          aria-label={`${unreadCount} unread message notification${unreadCount === 1 ? "" : "s"}`}
-        />
-      )}
-
-      {open && (
-        <div
-          role="menu"
-          className="rj-menu-motion absolute right-0 top-11 z-50 w-[min(20rem,calc(100vw-5rem))] overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-[var(--shadow-popover)]"
-        >
-          <div className="border-b px-3 py-2.5">
-            <p className="text-sm font-medium">Notifications</p>
-          </div>
-          {!chatNotificationsEnabled ? (
-            <p className="px-3 py-4 text-xs leading-5 text-muted-foreground">Chat notifications are off.</p>
-          ) : notifications.length === 0 ? (
-            <p className="px-3 py-4 text-xs leading-5 text-muted-foreground">No new messages.</p>
-          ) : (
-            <div className="max-h-80 overflow-y-auto p-1.5">
-              {notifications.map((notification) => (
-                <button
-                  key={notification.id}
-                  type="button"
-                  role="menuitem"
-                  className={cn(
-                    "w-full rounded-md px-2.5 py-2.5 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    !notification.read_at && "bg-primary/10 hover:bg-primary/15",
-                  )}
-                  onClick={() => openNotification(notification)}
-                >
-                  <p className="truncate text-sm font-medium">{notification.sender_name}</p>
-                  <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
-                    {notification.message_preview}
-                  </p>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

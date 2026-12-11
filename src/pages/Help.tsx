@@ -1,5 +1,6 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, CircleHelp } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import { AppHeading } from '@/components/design';
 
 export default function Help() {
@@ -8,12 +9,7 @@ export default function Help() {
       <Link to="/settings" className="inline-flex items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />Settings
       </Link>
-      <header className="space-y-3">
-        <div className="flex items-center gap-3">
-          <CircleHelp className="h-8 w-8 shrink-0 text-primary" aria-hidden="true" />
-          <AppHeading level={1} info="A guide to your reading journal.">Help</AppHeading>
-        </div>
-      </header>
+      <PageHeader title="Help" info="A guide to your reading journal." />
       <nav aria-label="Help topics">
         <Link
           to="/help/wrap-ups"

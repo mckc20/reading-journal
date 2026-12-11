@@ -1,7 +1,7 @@
 import { isReadingSession } from "./readingActivity";
 import { readingPageDeltas } from "./readingPageDeltas";
 import type { Book, ReadingLog } from "@/types";
-import { getActiveDaysBetween } from "@/lib/bookAnalytics";
+import { getActiveDaysBetween, parseLocalDateOnly } from "@/lib/bookAnalytics";
 
 export type YearComparisonMetric = "books" | "pages" | "hours";
 
@@ -597,7 +597,7 @@ function buildGenreExploredMostThisYear(finishedBooks: Book[]): string | null {
 }
 
 function buildMostReadWeekday(logs: ReadingLog[]): string | null {
-  const weekdayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+  const weekdayFormatter = new Intl.DateTimeFormat("en", { weekday: "long" });
   const counts = new Map<string, number>();
 
   for (const log of logs) {
@@ -627,7 +627,7 @@ export function buildAnalyticsDashboardData(books: Book[], logs: ReadingLog[], n
   const timedSpeedMinutes = readingSpeedSamples.reduce((sum, sample) => sum + sample.minutes, 0);
 
   const finishedDates = finishedBooks
-    .map((book) => parseDate(book.date_finished))
+    .map((book) => parseLocalDateOnly(book.date_finished))
     .filter((value): value is Date => Boolean(value));
   const logDates = logs.map((log) => parseDate(log.logged_at)).filter((value): value is Date => Boolean(value));
   const trendMonthKeys = [...finishedDates, ...logDates].map(toMonthKey);
@@ -636,7 +636,7 @@ export function buildAnalyticsDashboardData(books: Book[], logs: ReadingLog[], n
   const finishedMonthCounts = sumByMonth(
     finishedBooks,
     (book) => {
-      const finished = parseDate(book.date_finished);
+      const finished = parseLocalDateOnly(book.date_finished);
       return finished ? toMonthKey(finished) : null;
     },
     () => 1

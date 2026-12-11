@@ -1,5 +1,6 @@
+import { PageHeader } from "@/components/design/PageHeader";
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CircleHelp } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { AppHeading } from '@/components/design';
 
 export default function WrapUpsHelp() {
@@ -8,12 +9,7 @@ export default function WrapUpsHelp() {
       <Link to="/help" className="inline-flex items-center gap-2 text-sm text-muted-foreground underline-offset-4 hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />All help topics
       </Link>
-      <header className="space-y-3">
-        <div className="flex items-center gap-3">
-          <CircleHelp className="h-8 w-8 shrink-0 text-primary" aria-hidden="true" />
-          <AppHeading level={1} id="wrap-ups" info="A guide to your monthly reading story.">Wrap-ups</AppHeading>
-        </div>
-      </header>
+      <PageHeader title="Wrap-ups" id="wrap-ups" info="A guide to your monthly reading story." />
 
       <section aria-labelledby="wrap-ups" className="space-y-6">
         <div className="space-y-2">

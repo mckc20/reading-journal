@@ -110,7 +110,7 @@ export default function DuplicateOptionsDialog({
             </label>
           )}
           <p className="text-xs text-muted-foreground">
-            You can change these defaults in <Link className="underline underline-offset-2 hover:text-foreground" to="/settings/reading" onClick={() => onOpenChange(false)}>Settings → Reading → Library</Link>.
+            You can change these defaults in <Link className="underline underline-offset-2 hover:text-foreground" to="/settings/library" onClick={() => onOpenChange(false)}>Settings → Library</Link>.
           </p>
         </div>
 
