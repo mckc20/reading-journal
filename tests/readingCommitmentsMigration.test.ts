@@ -27,7 +27,7 @@ async function setup(db: PGlite) {
       SELECT nullif(current_setting('test.user_id', true), '')::uuid
     $$;
     CREATE TABLE public.books (
-      id uuid PRIMARY KEY, user_id uuid NOT NULL, status text NOT NULL, date_started date, current_page integer
+      id uuid PRIMARY KEY, user_id uuid NOT NULL, status text NOT NULL, date_started date, current_page integer, total_pages integer
     );
     ALTER TABLE public.books ENABLE ROW LEVEL SECURITY;
     CREATE POLICY books_owner ON public.books TO authenticated USING (user_id = auth.uid());
@@ -266,6 +266,73 @@ test("plan edits can change dates and series volumes while keeping the original 
       [start, [separateVolume, secondVolume]]), /haven’t started yet/);
     await db.exec(`SET test.user_id = '${other}';`);
     assert.deepEqual((await changeVolumes([otherBook])).rows, []);
+  } finally {
+    await db.close();
+  }
+});
+
+test("point plan targets preserve older plans and validate private single-book writes", async () => {
+  const db = new PGlite();
+  try {
+    await setup(db);
+    await setupSeries(db);
+    await db.exec(migration("20261204_series_reading_plans"));
+    await db.exec(migration("20261205_reading_start_plans"));
+    await db.exec(migration("20261206_edit_reading_plan_selection"));
+    const utcDay = "(statement_timestamp() AT TIME ZONE 'UTC')::date";
+    await db.exec(`UPDATE public.books SET total_pages = 301, current_page = 150 WHERE id IN ('${book}', '${otherBook}');
+      SET ROLE authenticated; SET test.user_id = '${owner}';`);
+    const [{ id: existing }] = (await db.query<{ id: string }>(`INSERT INTO public.reading_plans
+      (book_id, deadline, reader_zone) VALUES ($1, ${utcDay} + 1, 'UTC') RETURNING id`, [book])).rows;
+    await db.exec("RESET ROLE");
+    await db.exec(migration("20261211_reading_plan_targets"));
+    await db.exec("SET ROLE authenticated");
+    const selectTarget = (id: string) => db.query("SELECT target_unit, target_value FROM public.reading_plans WHERE id = $1", [id]);
+    assert.deepEqual((await selectTarget(existing)).rows, [{ target_unit: null, target_value: null }]);
+
+    const insert = (id: string, unit: string | null, value: number | string | null, days = 1) =>
+      db.query<{ id: string }>(`INSERT INTO public.reading_plans (book_id, deadline, reader_zone, target_unit, target_value)
+        VALUES ($1, ${utcDay} + $4::integer, 'UTC', $2, $3) RETURNING id`, [id, unit, value, days]);
+    const [{ id }] = (await insert(book, "percentage", 50)).rows;
+    await assert.rejects(insert(book, "page", 150), /ahead of your current page/);
+    await assert.rejects(insert(book, "percentage", 49), /ahead of your current page/);
+    await assert.rejects(insert(book, "page", 302), /within the book’s total pages/);
+    await assert.rejects(insert(secondVolume, "page", 1), /Add a total page count/);
+    await assert.rejects(insert(otherBook, "page", 200), /your library/);
+    await assert.rejects(insert(book, "page", 200, -1), /today or later/);
+    await assert.rejects(insert(book, "page", "150.5"), /invalid input syntax for type integer/);
+    for (const [unit, value] of [[null, 151], ["page", null], ["page", 0], ["percentage", 101], ["chapter", 1]] as const) {
+      await assert.rejects(insert(book, unit, value), /reading_plans_target_valid/);
+    }
+    await assert.rejects(db.query(`INSERT INTO public.reading_plans
+      (book_id, target_start_date, reader_zone, target_unit, target_value)
+      VALUES ($1, ${utcDay}, 'UTC', 'page', 1)`, [separateVolume]), /reading_plans_target_valid/);
+    await assert.rejects(db.query(`INSERT INTO public.reading_plans
+      (series_id, volume_ids, deadline, reader_zone, target_unit, target_value)
+      VALUES ($1, ARRAY[$2::uuid], ${utcDay}, 'UTC', 'page', 1)`, [ownerSeries, secondVolume]), /reading_plans_target_valid/);
+    await assert.rejects(db.query("UPDATE public.reading_plans SET target_unit = 'page', target_value = 200 WHERE id = $1", [existing]), /original type/);
+    await assert.rejects(db.query("UPDATE public.reading_plans SET target_unit = NULL, target_value = NULL WHERE id = $1", [id]), /original type/);
+    await assert.rejects(db.query("UPDATE public.reading_plans SET book_id = $2 WHERE id = $1", [id, secondVolume]), /permission denied/);
+    await db.query("UPDATE public.reading_plans SET target_unit = 'page', target_value = 200 WHERE id = $1", [id]);
+    await db.query("UPDATE public.books SET total_pages = NULL WHERE id = $1", [book]);
+    await db.query(`UPDATE public.reading_plans SET deadline = ${utcDay} + 2, target_value = 200 WHERE id = $1`, [id]);
+    assert.deepEqual((await selectTarget(id)).rows, [{ target_unit: "page", target_value: 200 }]);
+    await assert.rejects(db.query("UPDATE public.reading_plans SET target_value = 201 WHERE id = $1", [id]), /Add a total page count/);
+
+    await db.exec(`SET test.user_id = '${other}';`);
+    assert.deepEqual((await selectTarget(id)).rows, []);
+    assert.deepEqual((await db.query("UPDATE public.reading_plans SET target_value = 201 WHERE id = $1 RETURNING id", [id])).rows, []);
+    assert.deepEqual((await db.query("DELETE FROM public.reading_plans WHERE id = $1 RETURNING id", [id])).rows, []);
+    await db.exec("RESET ROLE; SET ROLE anon;");
+    await assert.rejects(selectTarget(id), /permission denied/);
+    await assert.rejects(insert(book, "page", 200), /permission denied/);
+
+    await db.exec(`RESET ROLE; SET ROLE authenticated; SET test.user_id = '${owner}';`);
+    assert.equal((await db.query("DELETE FROM public.reading_plans WHERE id = $1 RETURNING id", [id])).rows.length, 1);
+    await db.query("UPDATE public.books SET total_pages = 301 WHERE id = $1", [book]);
+    const [{ id: cascading }] = (await insert(book, "page", 200)).rows;
+    await db.query("DELETE FROM public.books WHERE id = $1", [book]);
+    assert.deepEqual((await selectTarget(cascading)).rows, []);
   } finally {
     await db.close();
   }

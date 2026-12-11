@@ -15,7 +15,9 @@ export interface ReadingGoal extends GoalFields {
   id: string;
 }
 
-export type PlanMode = "finish" | "start";
+export type PlanMode = "finish" | "start" | "point";
+
+export type PointTarget = { target_unit: "page" | "percentage"; target_value: number };
 
 export type ReadingPlanDates =
   | { deadline: string; target_start_date: null }
@@ -25,7 +27,8 @@ export type ReadingPlanSelection =
   | { book_id: string; series_id: null; volume_ids: null }
   | { book_id: null; series_id: string; volume_ids: string[] };
 
-export type ReadingPlan = { id: string; start_date: string } & ReadingPlanDates & ReadingPlanSelection;
+export type ReadingPlan = { id: string; start_date: string } & ReadingPlanDates & ReadingPlanSelection
+  & (PointTarget | { target_unit: null; target_value: null });
 
 type PlanBook = Pick<Book, "id" | "title" | "status" | "date_finished" | "current_page" | "total_pages">;
 type StartPlanBook = Pick<Book, "id" | "title" | "status" | "date_started" | "current_page">;
@@ -80,6 +83,33 @@ export function getGoalProgress(goal: GoalFields, books: readonly PlanBook[], to
 
 export function isPlanEligible(book: Pick<Book, "status">) {
   return book.status !== "Wishlist" && book.status !== "Finished";
+}
+
+export function isPointPlanEligible(book: PlanBook) {
+  return isPlanEligible(book) && (book.total_pages ?? 0) > 0;
+}
+
+export function getPointPlanProgress(target: PointTarget, book: PlanBook | undefined, deadline: string, today: string) {
+  const daysLeft = Math.max(0, inclusiveDays(today, deadline) ?? 0);
+  const status = daysLeft ? "active" : "overdue";
+  const invalid = (issue: "unavailable" | "missing-total" | "out-of-range") => ({
+    status, issue, daysLeft, targetPage: null, remainingPages: null, pace: null,
+  });
+  if (!book || book.status === "Wishlist") return invalid("unavailable");
+  const total = book.total_pages ?? 0;
+  if (total <= 0) return invalid("missing-total");
+
+  const percentage = target.target_unit === "percentage";
+  const value = target.target_value;
+  if (!Number.isInteger(value) || value < 1 || value > (percentage ? 100 : total)) return invalid("out-of-range");
+
+  const targetPage = percentage ? Math.ceil(total * value / 100) : value;
+  const remainingPages = Math.max(0, targetPage - (book.current_page ?? 0));
+  return {
+    status: remainingPages === 0 ? "reached" as const : status,
+    issue: null, daysLeft, targetPage, remainingPages,
+    pace: daysLeft && remainingPages ? Math.ceil(remainingPages / daysLeft) : null,
+  };
 }
 
 export function isStartPlanEligible(book: Pick<StartPlanBook, "status" | "date_started" | "current_page">) {

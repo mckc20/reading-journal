@@ -3043,6 +3043,8 @@ CREATE TABLE public.reading_plans (
   start_date date NOT NULL,
   deadline date,
   target_start_date date,
+  target_unit text,
+  target_value integer,
   reader_zone text NOT NULL,
   CONSTRAINT reading_plans_dates_valid CHECK (
     (deadline IS NOT NULL AND target_start_date IS NULL AND deadline BETWEEN start_date AND DATE '9999-12-31')
@@ -3052,6 +3054,12 @@ CREATE TABLE public.reading_plans (
     (book_id IS NOT NULL AND series_id IS NULL AND volume_ids IS NULL)
     OR (book_id IS NULL AND series_id IS NOT NULL AND volume_ids IS NOT NULL
       AND cardinality(volume_ids) > 0 AND array_ndims(volume_ids) = 1 AND array_lower(volume_ids, 1) = 1)
+  ),
+  CONSTRAINT reading_plans_target_valid CHECK (
+    (target_unit IS NULL AND target_value IS NULL)
+    OR (book_id IS NOT NULL AND deadline IS NOT NULL AND target_unit IS NOT NULL
+      AND target_value IS NOT NULL AND target_value > 0
+      AND (target_unit = 'page' OR (target_unit = 'percentage' AND target_value <= 100)))
   )
 );
 
@@ -3068,8 +3076,8 @@ GRANT SELECT, DELETE ON public.reading_goals, public.reading_plans TO authentica
 GRANT INSERT (period, start_date, end_date, minimum_books, stretch_books),
   UPDATE (period, start_date, end_date, minimum_books, stretch_books)
   ON public.reading_goals TO authenticated;
-GRANT INSERT (book_id, series_id, volume_ids, deadline, target_start_date, reader_zone),
-  UPDATE (deadline, target_start_date, volume_ids, reader_zone)
+GRANT INSERT (book_id, series_id, volume_ids, deadline, target_start_date, reader_zone, target_unit, target_value),
+  UPDATE (deadline, target_start_date, volume_ids, reader_zone, target_unit, target_value)
   ON public.reading_plans TO authenticated;
 
 CREATE POLICY reading_goals_owner ON public.reading_goals FOR ALL TO authenticated
@@ -3160,3 +3168,56 @@ CREATE TRIGGER reading_plans_validate_dates
 CREATE TRIGGER reading_plans_validate_selection
   BEFORE INSERT OR UPDATE OF volume_ids ON public.reading_plans
   FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_selection();
+
+CREATE FUNCTION public.validate_reading_plan_target() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  book_total integer;
+  book_page integer;
+  target_page bigint;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF (NEW.target_unit IS NULL) <> (OLD.target_unit IS NULL) THEN
+      RAISE EXCEPTION 'A saved plan keeps its original type.' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.target_unit IS NOT DISTINCT FROM OLD.target_unit
+      AND NEW.target_value IS NOT DISTINCT FROM OLD.target_value THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+
+  -- Leave malformed targets to the table constraint.
+  IF NEW.target_unit IS NULL OR NEW.target_value IS NULL OR NEW.target_value < 1
+    OR NEW.target_unit NOT IN ('page', 'percentage')
+    OR (NEW.target_unit = 'percentage' AND NEW.target_value > 100)
+    OR NEW.book_id IS NULL OR NEW.deadline IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT total_pages, coalesce(current_page, 0) INTO book_total, book_page
+  FROM public.books WHERE id = NEW.book_id AND user_id = NEW.user_id AND status <> 'Wishlist' FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Choose a book from your library.' USING ERRCODE = '23514';
+  END IF;
+  IF book_total IS NULL OR book_total <= 0 THEN
+    RAISE EXCEPTION 'Add a total page count for this book first.' USING ERRCODE = '23514';
+  END IF;
+
+  target_page := CASE WHEN NEW.target_unit = 'percentage'
+    THEN (book_total::bigint * NEW.target_value + 99) / 100
+    ELSE NEW.target_value END;
+  IF target_page > book_total THEN
+    RAISE EXCEPTION 'Choose a target within the book’s total pages.' USING ERRCODE = '23514';
+  END IF;
+  IF target_page <= book_page THEN
+    RAISE EXCEPTION 'Choose a target ahead of your current page.' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.validate_reading_plan_target() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER reading_plans_validate_target
+  BEFORE INSERT OR UPDATE OF target_unit, target_value ON public.reading_plans
+  FOR EACH ROW EXECUTE FUNCTION public.validate_reading_plan_target();

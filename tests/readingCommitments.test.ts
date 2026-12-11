@@ -3,7 +3,7 @@ import test from "node:test";
 import { formatMediumDate } from "../src/lib/dateDisplay";
 import { getHomeCommitments, getNewReadingMilestones } from "../src/lib/readingCommitmentCards";
 import {
-  getGoalProgress, getPlanProgress, getStartPlanProgress, inclusiveDays, isPlanEligible, isStartPlanEligible,
+  getGoalProgress, getPlanProgress, getPointPlanProgress, getStartPlanProgress, inclusiveDays, isPlanEligible, isStartPlanEligible,
   resolveGoalPeriod, validateGoalTarget, type GoalFields, type ReadingGoal, type ReadingPlan,
 } from "../src/lib/readingCommitments";
 import { readSupabasePages } from "../src/lib/supabasePagination";
@@ -12,6 +12,7 @@ import type { Book } from "../src/types";
 type PlanBook = NonNullable<Parameters<typeof getPlanProgress>[1][number]>;
 const reading: PlanBook = { id: "reading", title: "Reading", status: "Reading", current_page: 80, total_pages: 200 };
 const plan = { start_date: "2026-03-26", deadline: "2026-03-29" };
+const noTarget = { target_unit: null, target_value: null };
 
 function finished(id: string, date_finished?: string, status: Book["status"] = "Finished"): PlanBook {
   return { id, title: id, date_finished, status };
@@ -30,7 +31,7 @@ test("Home shows unfinished current goals and open plans first in target date or
     currentGoal,
   ];
   const duePlan: ReadingPlan = {
-    ...plan, id: "due", book_id: "reading", series_id: null, volume_ids: null, target_start_date: null,
+    ...plan, ...noTarget, id: "due", book_id: "reading", series_id: null, volume_ids: null, target_start_date: null,
   };
   const plans = [
     { ...duePlan, id: "overdue", deadline: "2026-03-26" },
@@ -59,12 +60,12 @@ test("Home keeps completions through day one for plans and day fourteen for goal
     { id: "upcoming", period: "month", start_date: "2026-05-01", end_date: "2026-05-31", minimum_books: 1, stretch_books: null },
   ];
   const plans: ReadingPlan[] = [
-    { id: "finished-yesterday", start_date: "2026-04-01", deadline: "2026-04-03", target_start_date: null,
+    { ...noTarget, id: "finished-yesterday", start_date: "2026-04-01", deadline: "2026-04-03", target_start_date: null,
       book_id: null, series_id: "series", volume_ids: ["older-volume", "last-volume"] },
-    { id: "finished-earlier", start_date: "2026-04-01", deadline: "2026-04-10", target_start_date: null,
+    { ...noTarget, id: "finished-earlier", start_date: "2026-04-01", deadline: "2026-04-10", target_start_date: null,
       book_id: "older-volume", series_id: null, volume_ids: null },
     ...["started-yesterday", "started-earlier"].map((id): ReadingPlan => ({
-      id, start_date: "2026-04-01", deadline: null, target_start_date: "2026-04-10",
+      ...noTarget, id, start_date: "2026-04-01", deadline: null, target_start_date: "2026-04-10",
       book_id: id, series_id: null, volume_ids: null,
     })),
   ];
@@ -82,10 +83,10 @@ test("celebrates only goals and plans newly completed by a reading change", () =
     { id: "past-year", period: "year", start_date: "2025-01-01", end_date: "2025-12-31", minimum_books: 1, stretch_books: null },
   ];
   const plans: ReadingPlan[] = [
-    { ...plan, id: "finish-book", book_id: "reading", series_id: null, volume_ids: null, target_start_date: null },
-    { ...plan, id: "finish-series", deadline: "2026-04-01", book_id: null, series_id: "series", volume_ids: ["reading", "next"], target_start_date: null },
-    { start_date: plan.start_date, id: "start-book", book_id: "next", series_id: null, volume_ids: null, deadline: null, target_start_date: "2026-03-28" },
-    { start_date: plan.start_date, id: "start-series", book_id: null, series_id: "series", volume_ids: ["next"], deadline: null, target_start_date: "2026-03-30" },
+    { ...plan, ...noTarget, id: "finish-book", book_id: "reading", series_id: null, volume_ids: null, target_start_date: null },
+    { ...plan, ...noTarget, id: "finish-series", deadline: "2026-04-01", book_id: null, series_id: "series", volume_ids: ["reading", "next"], target_start_date: null },
+    { ...noTarget, start_date: plan.start_date, id: "start-book", book_id: "next", series_id: null, volume_ids: null, deadline: null, target_start_date: "2026-03-28" },
+    { ...noTarget, start_date: plan.start_date, id: "start-series", book_id: null, series_id: "series", volume_ids: ["next"], deadline: null, target_start_date: "2026-03-30" },
   ];
   const next = toBook({ id: "next", title: "Next volume", status: "To Read" });
   const before = [toBook(reading), next];
@@ -215,6 +216,45 @@ test("start plans use the first recorded start among selected books and track th
   assert.equal(getStartPlanProgress(startPlan, [undefined, another], "2026-03-29").actualStart, null);
   assert.deepEqual(getStartPlanProgress(startPlan, [start("2026-03-31"), start("2026-03-25")], "2026-03-30").invalidStartBooks.map(book => book.id), ["two", "two"]);
   assert.equal(getStartPlanProgress(startPlan, [{ ...novice, status: "Reading" }], "2026-03-29").status, "check-date");
+});
+
+test("point plan pace uses saved progress and includes today and the deadline", () => {
+  const target = { target_unit: "percentage", target_value: 50 } as const;
+  const book = { ...reading, total_pages: 300 };
+  const progress = (current_page: Book["current_page"], today: string) =>
+    getPointPlanProgress(target, { ...book, current_page }, plan.deadline, today);
+  assert.deepEqual(progress(80, "2026-03-27"), {
+    status: "active", issue: null, daysLeft: 3, targetPage: 150, remainingPages: 70, pace: 24,
+  });
+  assert.equal(progress(120, "2026-03-27").remainingPages, 30);
+  assert.equal(progress(120, "2026-03-27").pace, 10);
+  assert.equal(progress(120, plan.deadline).pace, 30);
+  assert.equal(progress(120, "2026-03-30").status, "overdue");
+  assert.equal(progress(120, "2026-03-30").pace, null);
+  assert.equal(progress(150, "2026-03-30").status, "reached");
+  assert.equal(progress(151, "2026-03-27").remainingPages, 0);
+  assert.equal(progress(undefined, "2026-03-27").remainingPages, 150);
+});
+
+test("percentages round up and adjust to the book total while page targets stay fixed", () => {
+  const percentage = { target_unit: "percentage", target_value: 50 } as const;
+  const page = { target_unit: "page", target_value: 150 } as const;
+  const progress = (target: Parameters<typeof getPointPlanProgress>[0], book?: PlanBook) =>
+    getPointPlanProgress(target, book, plan.deadline, "2026-03-27");
+  assert.equal(progress(percentage, { ...reading, total_pages: 301 }).targetPage, 151);
+  assert.equal(progress(percentage, { ...reading, total_pages: 320 }).targetPage, 160);
+  assert.equal(progress(page, { ...reading, total_pages: 320 }).targetPage, 150);
+  for (const [result, issue] of [
+    [progress(page, { ...reading, total_pages: 120 }), "out-of-range"],
+    [progress(page, { ...reading, total_pages: undefined }), "missing-total"],
+    [progress(page), "unavailable"],
+    [progress(page, { ...reading, status: "Wishlist" }), "unavailable"],
+    [progress({ ...page, target_value: 100.5 }, reading), "out-of-range"],
+    [progress({ ...percentage, target_value: 101 }, reading), "out-of-range"],
+  ] as const) {
+    assert.equal(result.issue, issue);
+    assert.equal(result.pace, null);
+  }
 });
 
 test("reads complete library counts across capped response pages", async () => {
