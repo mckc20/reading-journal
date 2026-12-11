@@ -32,13 +32,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -48,8 +42,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useAuth, useProfile, useTheme, useUserSettings } from "@/context";
-import { colorThemes, isDarkOnlyColorTheme, type ColorTheme } from "@/lib/colorThemes";
+import { useAuth, useProfile, useUserSettings } from "@/context";
+import { colorThemes, isDarkOnlyColorTheme } from "@/lib/colorThemes";
 import { getErrorMessage } from "@/lib/profiles";
 import { RELEASE_NOTES_EVENT } from "@/components/ReleaseNotesDialog";
 import { supabase } from "@/lib/supabase";
@@ -120,7 +114,6 @@ type ProfileSettingsForm = Record<(typeof favoriteFields)[number]["field" | "nam
 type SelectOption<TValue extends string> = {
   value: TValue;
   label: string;
-  swatch?: ColorTheme;
 };
 
 const APP_VERSION = "0.0.0";
@@ -152,7 +145,7 @@ const themeOptions = [
   { value: "dark", label: "Dark" },
 ] satisfies Array<SelectOption<AppearanceSettingsValues["theme"]>>;
 
-const colorThemeOptions = colorThemes.map(({ value, label }) => ({ value, label, swatch: value }));
+const colorThemeOptions = colorThemes.map(({ value, label }) => ({ value, label }));
 
 const duplicationPreferenceOptions = [
   { value: "ask", label: "Ask every time" },
@@ -254,7 +247,7 @@ function SettingRow({
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+    <div className="grid gap-3 px-3 py-3 has-[[role=switch]]:grid-cols-[minmax(0,1fr)_auto] has-[[role=switch]]:items-center sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="min-w-0">
         <p className="text-sm font-medium">{title}</p>
         {description && <p className="mt-1 text-xs text-muted-foreground">{description}</p>}
@@ -270,60 +263,49 @@ function SelectSetting<TValue extends string>({
   onChange,
   disabled,
   label,
-  swatchMode = "light",
 }: {
   value: TValue;
   options: Array<SelectOption<TValue>>;
   onChange: (value: TValue) => void;
   disabled?: boolean;
   label?: string;
-  swatchMode?: "light" | "dark";
 }) {
   return (
-    <Select value={value} onValueChange={(nextValue) => onChange(nextValue as TValue)} disabled={disabled}>
-      <SelectTrigger className="w-full sm:w-52" aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.swatch && (
-              <span
-                aria-hidden="true"
-                className="inline-block size-3 shrink-0 rounded-full border border-current bg-[var(--palette-primary,#98536f)]"
-                data-color-theme={option.swatch}
-                data-color-mode={isDarkOnlyColorTheme(option.swatch) ? "dark" : swatchMode}
-              />
-            )}
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <NativeSelect className="w-full sm:w-52" aria-label={label} value={value} disabled={disabled}
+      onChange={(event) => onChange(event.currentTarget.value as TValue)}
+    >
+      {options.map(({ value: optionValue, label: optionLabel }) => (
+        <option key={optionValue} value={optionValue}>{optionLabel}</option>
+      ))}
+    </NativeSelect>
   );
 }
 
 function ToggleSetting({
+  label,
   checked,
   onChange,
   disabled,
 }: {
+  label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
 }) {
   return (
-    <Button
+    <button
       type="button"
-      variant={checked ? "default" : "outline"}
-      size="sm"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
       onClick={() => onChange(!checked)}
       disabled={disabled}
-      aria-pressed={checked}
-      className="w-full sm:w-28"
+      className="group inline-flex min-h-11 items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
     >
-      {checked ? "On" : "Off"}
-    </Button>
+      <span aria-hidden="true" className="relative h-7 w-12 rounded-full bg-muted-foreground/30 transition-colors group-aria-checked:bg-primary motion-reduce:transition-none">
+        <span className="absolute top-0.5 left-0.5 size-6 translate-x-5 rounded-full bg-white shadow-sm transition-transform group-aria-checked:translate-x-0 motion-reduce:transition-none" />
+      </span>
+    </button>
   );
 }
 
@@ -504,9 +486,9 @@ export function ProfileSettings() {
                   ] as const).map(({ field, label, options }) => (
                     <div className="min-w-0 space-y-2" key={field}>
                       <Label htmlFor={`profile-${field}`}>{label}</Label>
-                      <select
+                      <NativeSelect
                         id={`profile-${field}`}
-                        className="h-10 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                        className="w-full"
                         value={form[field]}
                         disabled={loading || saving}
                         onChange={(event) => setForm((current) => ({ ...current, [field]: event.target.value }))}
@@ -524,7 +506,7 @@ export function ProfileSettings() {
                             </optgroup>
                           </>
                         ) : options.map((option) => <option key={option} value={option}>{option}</option>)}
-                      </select>
+                      </NativeSelect>
                     </div>
                   ))}
                 </div>
@@ -580,7 +562,6 @@ export function ProfileSettings() {
 }
 
 function AppearanceSettings() {
-  const { resolvedTheme } = useTheme();
   const { settings, loading, saving, error, saveSettingsSection } = useUserSettings();
   const appearance = settings?.appearance ?? DEFAULT_APPEARANCE_SETTINGS;
   const disabled = loading || saving;
@@ -607,7 +588,6 @@ function AppearanceSettings() {
               label="Color theme"
               value={appearance.color_theme}
               options={colorThemeOptions}
-              swatchMode={resolvedTheme}
               disabled={disabled}
               onChange={(color_theme) => void saveAppearance({ color_theme })}
             />
@@ -642,6 +622,7 @@ function LibrarySettings() {
       <SettingsRows>
         <SettingRow title="Duplicate journal entries">
           <SelectSetting
+            label="Duplicate journal entries"
             value={library.duplicate_journal_entries}
             options={duplicationPreferenceOptions}
             disabled={disabled}
@@ -650,6 +631,7 @@ function LibrarySettings() {
         </SettingRow>
         <SettingRow title="Duplicate linked books">
           <SelectSetting
+            label="Duplicate linked books"
             value={library.duplicate_books}
             options={duplicationPreferenceOptions}
             disabled={disabled}
@@ -671,7 +653,7 @@ function NotificationSettings() {
   }
 
   return (
-    <SettingsSection title="Notifications">
+    <SettingsSection title="Notifications" compact>
       <div className="space-y-4">
         {error && <p className="text-sm text-destructive">{error}</p>}
         <SettingsRows>
@@ -680,6 +662,7 @@ function NotificationSettings() {
             description="Show a red dot on your profile picture and Messages when you have unread chats."
           >
             <ToggleSetting
+              label="Chat notifications"
               checked={notifications.chat_notifications}
               disabled={disabled}
               onChange={(chat_notifications) =>
@@ -734,18 +717,17 @@ function RecommendationsSettings() {
                 onChange={(event) => setIntervalInput(event.target.value)}
                 onBlur={() => void saveInterval()}
               />
-              <Select
+              <NativeSelect
+                className="w-28"
+                aria-label="Reload interval unit"
                 value={discover.reload_interval_unit}
                 disabled={disabled}
-                onValueChange={(unit) => void saveInterval(Number(intervalInput), unit as RecommendationIntervalUnit)}
+                onChange={(event) => void saveInterval(Number(intervalInput), event.currentTarget.value as RecommendationIntervalUnit)}
               >
-                <SelectTrigger className="w-28" aria-label="Reload interval unit"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="day">day</SelectItem>
-                  <SelectItem value="week">week</SelectItem>
-                  <SelectItem value="month">month</SelectItem>
-                </SelectContent>
-              </Select>
+                <option value="day">day</option>
+                <option value="week">week</option>
+                <option value="month">month</option>
+              </NativeSelect>
             </div>
           </SettingRow>
         </SettingsRows>
@@ -1007,6 +989,7 @@ function PrivacySettings() {
             description="Let other signed-in readers see the favorite author, series, genre, and book you select."
           >
             <ToggleSetting
+              label="Share Favorite Stats"
               checked={privacy.share_favorite_stats}
               disabled={disabled}
               onChange={(share_favorite_stats) => void savePrivacy({ share_favorite_stats }).catch(() => undefined)}
@@ -1017,6 +1000,7 @@ function PrivacySettings() {
             description="Let people see when you save an attachment they sent you."
           >
             <ToggleSetting
+              label="Save receipts"
               checked={privacy.chat_save_receipts}
               disabled={disabled}
               onChange={(chat_save_receipts) =>
@@ -1191,8 +1175,10 @@ function SettingsTabBody({ tab }: { tab: SettingsTab }) {
   if (tab === "account-preferences") return (
     <div className="space-y-5">
       <PrivacySettings />
+      <div className="pt-2">
+        <NotificationSettings />
+      </div>
       <AccountSettings />
-      <NotificationSettings />
     </div>
   );
   return <ApiKeysSettings />;
