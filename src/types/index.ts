@@ -1,3 +1,5 @@
+import type { ColorTheme } from "../lib/colorThemes";
+
 export type BookStatus =
   | "Wishlist"
   | "To Read"
@@ -274,6 +276,7 @@ export type DensityPreference = "comfortable" | "compact" | "spacious";
 
 export interface AppearanceSettings {
   theme: SettingsTheme;
+  color_theme: ColorTheme;
   accent_color: AccentColor;
   compact_mode: boolean;
   reduced_animations: boolean;

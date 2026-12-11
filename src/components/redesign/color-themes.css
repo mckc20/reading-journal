@@ -1,0 +1,213 @@
+/* Card hues stay consistent across modes. Shared card styles darken completed items. */
+[data-color-theme="cozy-library"] {
+  --palette-goal: #46664D;
+  --palette-plan: #46667E;
+}
+
+[data-color-theme="dark-academia"] {
+  --palette-goal: #79613D;
+  --palette-plan: #755163;
+}
+
+[data-color-theme="bloom"] {
+  --palette-goal: #8F5B75;
+  --palette-plan: #4E756D;
+}
+
+[data-color-theme="glazed-plum"] {
+  --palette-goal: #795994;
+  --palette-plan: #52698F;
+}
+
+[data-color-theme="newsprint"] {
+  --palette-goal: #696969;
+  --palette-plan: #555555;
+}
+
+[data-color-theme="midnight-ink"] {
+  --palette-goal: #5872A4;
+  --palette-plan: #86603E;
+}
+
+[data-color-theme="cozy-library"][data-color-mode="light"] {
+  --palette-canvas: #FAF6F0;
+  --palette-surface: #F0E8DC;
+  --palette-hero: #D9B382;
+  --palette-primary: #8C4A32;
+  --palette-secondary: #7A8B76;
+  --palette-text: #2C221E;
+  --palette-muted-text: #6E5D54;
+  --palette-on-primary: #FFFFFF;
+}
+
+[data-color-theme="cozy-library"][data-color-mode="dark"] {
+  --palette-canvas: #1C1714;
+  --palette-surface: #28211C;
+  --palette-hero: #4A3525;
+  --palette-primary: #C87D55;
+  --palette-secondary: #8FA38B;
+  --palette-text: #F3ECE4;
+  --palette-muted-text: #A8988E;
+  --palette-on-primary: #1C1714;
+}
+
+[data-color-theme="dark-academia"][data-color-mode="dark"] {
+  --palette-canvas: #141714;
+  --palette-surface: #212720;
+  --palette-hero: #294135;
+  --palette-primary: #873C47;
+  --palette-secondary: #BCA06B;
+  --palette-text: #F3E8D5;
+  --palette-muted-text: #BCB2A0;
+  --palette-on-primary: #FFF4E3;
+}
+
+[data-color-theme="bloom"][data-color-mode="light"] {
+  --palette-canvas: #FFFDFD;
+  --palette-surface: #F7EFF2;
+  --palette-hero: #F3D5DC;
+  --palette-primary: #C26D85;
+  --palette-secondary: #84A59D;
+  --palette-text: #2B2125;
+  --palette-muted-text: #736268;
+  --palette-on-primary: #181417;
+}
+
+[data-color-theme="bloom"][data-color-mode="dark"] {
+  --palette-canvas: #181417;
+  --palette-surface: #241E22;
+  --palette-hero: #3D2832;
+  --palette-primary: #E08BA3;
+  --palette-secondary: #96B8AF;
+  --palette-text: #F7EFF2;
+  --palette-muted-text: #AB99A0;
+  --palette-on-primary: #181417;
+}
+
+[data-color-theme="newsprint"][data-color-mode="light"] {
+  --palette-canvas: #F8F8F8;
+  --palette-surface: #EEEEEE;
+  --palette-hero: #E0E0E0;
+  --palette-primary: #505050;
+  --palette-secondary: #C7C7C7;
+  --palette-text: #202020;
+  --palette-muted-text: #595959;
+  --palette-on-primary: #FFFFFF;
+}
+
+[data-color-theme="newsprint"][data-color-mode="dark"] {
+  --palette-canvas: #181818;
+  --palette-surface: #242424;
+  --palette-hero: #333333;
+  --palette-primary: #D0D0D0;
+  --palette-secondary: #A8A8A8;
+  --palette-text: #F2F2F2;
+  --palette-muted-text: #B5B5B5;
+  --palette-on-primary: #202020;
+}
+
+[data-color-theme="glazed-plum"][data-color-mode="light"] {
+  --palette-canvas: #F7F5FA;
+  --palette-surface: #ECE8F2;
+  --palette-hero: #D7C8EB;
+  --palette-primary: #5D3679;
+  --palette-secondary: #AEB9D5;
+  --palette-text: #2B2038;
+  --palette-muted-text: #62566F;
+  --palette-on-primary: #FFFFFF;
+}
+
+[data-color-theme="glazed-plum"][data-color-mode="dark"] {
+  --palette-canvas: #1B1424;
+  --palette-surface: #292036;
+  --palette-hero: #432F59;
+  --palette-primary: #D7A6F0;
+  --palette-secondary: #A8B5D9;
+  --palette-text: #F3EAF9;
+  --palette-muted-text: #C0B0CF;
+  --palette-on-primary: #281A35;
+}
+
+[data-color-theme="midnight-ink"][data-color-mode="dark"] {
+  --palette-canvas: #0D0E11;
+  --palette-surface: #17191E;
+  --palette-hero: #222733;
+  --palette-primary: #7A94D6;
+  --palette-secondary: #E09B56;
+  --palette-text: #F2F4F8;
+  --palette-muted-text: #9198A6;
+  --palette-on-primary: #0D0E11;
+}
+
+/* Apply the same tokens to the document, story wrapper and portalled redesign dialogs. */
+:root[data-color-theme]:not([data-color-theme="current"]),
+:root[data-color-theme]:not([data-color-theme="current"]) .rj-redesign {
+  --background: var(--palette-canvas);
+  --foreground: var(--palette-text);
+  --surface: var(--palette-surface);
+  --surface-raised: var(--palette-surface);
+  --surface-sunken: var(--palette-canvas);
+  --surface-hover: color-mix(in srgb, var(--palette-surface), var(--palette-text) 8%);
+  --text-primary: var(--palette-text);
+  --text-secondary: var(--palette-muted-text);
+  --card: var(--palette-surface);
+  --card-foreground: var(--palette-text);
+  --popover: var(--palette-surface);
+  --popover-foreground: var(--palette-text);
+  --muted: var(--palette-surface);
+  --muted-foreground: var(--palette-muted-text);
+  --border: color-mix(in srgb, var(--palette-surface), var(--palette-text) 20%);
+  --input: var(--palette-muted-text);
+  --primary: var(--palette-primary);
+  --primary-foreground: var(--palette-on-primary);
+  --secondary: var(--palette-secondary);
+  --secondary-foreground: var(--palette-on-secondary, #121412);
+  --accent: var(--surface-hover);
+  --accent-foreground: var(--palette-text);
+  --ring: var(--palette-text);
+  --sidebar: var(--surface);
+  --sidebar-accent: var(--surface-hover);
+  --journal-accent: var(--primary);
+  --chart-1: var(--primary);
+  --chart-2: var(--secondary);
+  --chart-3: var(--muted-foreground);
+  --chart-4: color-mix(in srgb, var(--secondary), var(--foreground) 38%);
+  --chart-5: color-mix(in srgb, var(--primary), var(--foreground) 50%);
+  --heatmap-1: color-mix(in srgb, var(--primary) 25%, var(--surface));
+  --heatmap-2: color-mix(in srgb, var(--primary) 48%, var(--surface));
+  --heatmap-3: color-mix(in srgb, var(--primary) 72%, var(--surface));
+  --heatmap-4: var(--primary);
+  --rj-rose: var(--palette-primary);
+  --rj-rose-light: color-mix(in srgb, var(--palette-surface), var(--palette-secondary) 25%);
+  --rj-blue: var(--palette-secondary);
+  --rj-gold: var(--palette-hero);
+  --rj-gold-foreground: var(--palette-text);
+  --rj-warm: var(--palette-surface);
+  --font-body: 'DM Sans Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+:root[data-color-theme="newsprint"] {
+  --palette-on-secondary: #181818;
+  --destructive: var(--palette-muted-text);
+}
+
+[data-color-theme]:not([data-color-theme="current"]) :is(.rj-read-label, .rj-add-trigger[data-slot='button'],
+  .rj-create-menu [data-highlighted] :is(.rj-create-label, .rj-create-icon)) {
+  color: var(--primary-foreground);
+}
+
+[data-color-theme]:not([data-color-theme="current"]) .rj-quick-selection-frame { border-color: var(--foreground); }
+[data-color-theme]:not([data-color-theme="current"]) .rj-more-reading-trigger[data-slot='button'] { color: var(--foreground); }
+
+/* Darken the default rose so white button text stays readable. */
+:root.rj-app-theme:not(.dark)[data-color-theme="current"] {
+  --rj-rose: #98536F;
+}
+
+[data-color-theme="current"] .rj-quick-progress {
+  color: var(--rj-gold-foreground);
+}
+
+[data-color-theme="current"] .rj-navigation :is(button, a) svg {
+  color: currentColor;
+}

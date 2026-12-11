@@ -11,9 +11,18 @@
         var storageKey = "reading-journal-theme";
         var root = document.documentElement;
         var storedTheme;
+        var colorTheme = "current";
+        var isPublicPage = /^\/(login|reset-password)\/?$/i.test(window.location.pathname);
 
         try {
           storedTheme = localStorage.getItem(storageKey);
+          if (!isPublicPage) {
+            var storedColor = localStorage.getItem("reading-journal-color-theme");
+            // Keep this allowlist and the dark-only modes in sync with src/lib/colorThemes.ts.
+            if (["cozy-library", "dark-academia", "bloom", "glazed-plum", "newsprint", "midnight-ink"].includes(storedColor)) {
+              colorTheme = storedColor;
+            }
+          }
         } catch {
           storedTheme = null;
         }
@@ -27,6 +36,9 @@
           window.matchMedia("(prefers-color-scheme: dark)").matches;
         var resolvedTheme = theme === "system" ? (prefersDark ? "dark" : "light") : theme;
 
+        if (colorTheme === "dark-academia" || colorTheme === "midnight-ink") resolvedTheme = "dark";
+        root.dataset.colorTheme = colorTheme;
+        root.dataset.colorMode = resolvedTheme;
         root.classList.toggle("dark", resolvedTheme === "dark");
         root.style.colorScheme = resolvedTheme;
       })();

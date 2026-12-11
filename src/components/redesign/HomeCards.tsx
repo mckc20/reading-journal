@@ -106,11 +106,10 @@ export function GoalProgressRing({ completed, target, className }: {
 export const GoalCard = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'button'> & {
   goal: GoalCardData;
   onOpen?: () => void;
-  inactive?: boolean;
-}>(function GoalCard({ goal, onOpen, inactive, ...buttonProps }, ref) {
+}>(function GoalCard({ goal, onOpen, ...buttonProps }, ref) {
   const target = goal.stretchTarget ? `${goal.target}–${goal.stretchTarget}` : goal.target;
   const unit = goal.target === 1 && !goal.stretchTarget ? 'book' : 'books';
-  return <button {...buttonProps} type="button" ref={ref} className="rj-goal-card" data-inactive={inactive || undefined}
+  return <button {...buttonProps} type="button" ref={ref} className="rj-goal-card" data-completed={goal.completed >= goal.target || undefined}
     onClick={onOpen ?? buttonProps.onClick}>
     <span className="rj-card-band" aria-hidden="true" />
     <span className="rj-commitment-copy">
@@ -132,16 +131,15 @@ export const PlanCard = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<'
   date: string;
   onOpen?: () => void;
   completed?: boolean;
-  past?: boolean;
   compact?: boolean;
   compactSummary?: string;
-}>(function PlanCard({ book, kind, date, onOpen, completed, past, compact, compactSummary, ...buttonProps }, ref) {
+}>(function PlanCard({ book, kind, date, onOpen, completed, compact, compactSummary, ...buttonProps }, ref) {
   const plannedDate = new Date(`${date}T12:00:00Z`);
   const dateParts = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).formatToParts(plannedDate);
   const month = dateParts.find(part => part.type === 'month')?.value;
   const year = dateParts.find(part => part.type === 'year')?.value;
   const datePrefix = kind === 'start' ? 'on' : 'by';
-  return <button {...buttonProps} className="rj-plan-card" data-compact={compact || undefined} data-inactive={completed || past || undefined}
+  return <button {...buttonProps} className="rj-plan-card" data-compact={compact || undefined} data-completed={completed || undefined}
     type="button" ref={ref} onClick={onOpen ?? buttonProps.onClick}>
     {compact ? <>
       <span className="rj-commitment-title">{kind === 'start' ? 'Start reading' : 'Finish reading'}</span>
