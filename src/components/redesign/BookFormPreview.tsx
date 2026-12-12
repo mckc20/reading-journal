@@ -126,10 +126,10 @@ export function BookFormPreview({ open, mode = 'add', initialBook, onOpenChange,
       <header className="rj-book-form-heading">
         <span className="rj-book-form-icon"><BookOpen size={24} /></span>
         <div>
-          {mode === 'edit' ? <DialogTitle info="Update the book details.">Edit book</DialogTitle> : <>
-            <DialogTitle>Add a book</DialogTitle>
-            <DialogDescription className="sr-only">Find a book or fill in the details yourself.</DialogDescription>
-          </>}
+          <DialogTitle>{mode === 'edit' ? 'Edit book' : 'Add a book'}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {mode === 'edit' ? 'Update the book details.' : 'Find a book or fill in the details yourself.'}
+          </DialogDescription>
         </div>
       </header>
       <form ref={form} onSubmit={submit} noValidate className="rj-book-form" aria-busy={saving}>

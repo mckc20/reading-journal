@@ -40,7 +40,7 @@ export function CommitmentDialog({ trigger, open, onOpenChange, onCloseAutoFocus
       <DialogContent className="sm:max-w-md" closeDisabled={saving} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription className="sr-only">{description}</DialogDescription>
         </DialogHeader>
         {children({ saving, setSaving, close: () => setOpen(false), success: () => setOpen(false) })}
       </DialogContent>

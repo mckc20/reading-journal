@@ -1049,7 +1049,6 @@ export default function AddJournalEntryDialog({
           ? "Write a note attached to this journal entry."
           : "Write a thought, quote, or review in your journal."}
         fitVisualViewport={attachedNote}
-        showDescriptionInfo={Boolean(initialEntry)}
         icon={NotebookPen}
         onOpenAutoFocus={focusContent ? (event) => {
           const content = event.target instanceof HTMLElement

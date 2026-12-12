@@ -1,5 +1,4 @@
 import { cn } from "@/lib/utils";
-import { HeadingInfo } from "@/components/ui/heading-info";
 import type { ElementType, HTMLAttributes, ReactNode } from "react";
 
 type HeadingLevel = 1 | 2 | 3 | 4;
@@ -36,9 +35,9 @@ export function AppHeading({
   if (!info) return title;
 
   return (
-    <div className="inline-flex max-w-full items-center gap-1 align-middle">
+    <div className="space-y-1">
       {title}
-      <HeadingInfo>{info}</HeadingInfo>
+      <HeadingDescription>{info}</HeadingDescription>
     </div>
   );
 }

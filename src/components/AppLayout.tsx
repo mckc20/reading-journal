@@ -460,8 +460,6 @@ function AppHeader({ pathname, addLauncher, useNativePageTransition }: {
   const libraryTab = getLibraryTab(pathname);
   const isLibrary = Boolean(libraryTab);
   const usesPageHeader = hasPageHeader(pathname);
-  const { search } = useLocation();
-  const isCollectionDetail = libraryTab?.label === "Collections" && new URLSearchParams(search).has("collection");
   const transitionTo = (to: string) => useNativePageTransition && !window.matchMedia(reducedMotion).matches && transitionsBetweenPages(pathname, to);
   return (
     <div className="rj-app-header-wrap">
@@ -484,7 +482,6 @@ function AppHeader({ pathname, addLauncher, useNativePageTransition }: {
           {addLauncher}
           <ProfilePanel />
         </div>}
-        {isCollectionDetail && <div className="rj-library-profile"><ProfilePanel /></div>}
       </header>
     </div>
   );

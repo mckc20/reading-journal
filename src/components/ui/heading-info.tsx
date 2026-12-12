@@ -1,23 +1,11 @@
-import { createContext, useContext, useId, useLayoutEffect, useState, type MutableRefObject, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Button } from "@/components/ui/button";
 
-export const HeadingInfoDismissContext = createContext<MutableRefObject<(() => void) | null> | null>(null);
-
 export function HeadingInfo({ children, label = "More information" }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const dismiss = useContext(HeadingInfoDismissContext);
-
-  useLayoutEffect(() => {
-    if (!open || !dismiss) return;
-    const close = () => setOpen(false);
-    dismiss.current = close;
-    return () => {
-      if (dismiss.current === close) dismiss.current = null;
-    };
-  }, [dismiss, open]);
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>

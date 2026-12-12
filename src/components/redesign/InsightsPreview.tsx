@@ -1,4 +1,4 @@
-import { HeadingInfo } from '@/components/ui/heading-info';
+import { HeadingDescription } from '@/components/design/Typography';
 import { useChartEntrance } from "@/hooks/useChartEntrance";
 import { useHorizontalChartTransition } from "@/hooks/useHorizontalChartTransition";
 import { useId, useRef, useState } from 'react';
@@ -45,7 +45,7 @@ export function InsightsPreview({ periods, goal, milestone, wrapUp, loading, err
   const detailTitle = detail === 'rhythm' ? 'Behind your reading rhythm' : detail === 'enjoyment' ? 'Most read, or most enjoyed?' : `${wrapUp?.label} wrap-up`;
   const maxDays = Math.max(1, ...period?.buckets.map(bucket => bucket.available) ?? []);
   return <div className="rj-redesign rj-insights-preview"><HomeShell {...actions} activeDestination="Insights">
-    <header className="rj-insights-heading"><div><p className="rj-insights-kicker">A little more about you</p><div className="flex items-center gap-1"><h1>Insights</h1><HeadingInfo>Find the shape of your reading life.</HeadingInfo></div></div>
+    <header className="rj-insights-heading"><div><p className="rj-insights-kicker">A little more about you</p><h1>Insights</h1><HeadingDescription>Find the shape of your reading life.</HeadingDescription></div>
       {period && <label>Explore a period<select value={period.id} onChange={event => { transition.capture(); setPeriodId(event.target.value); }}>{periods.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
     </header>
     {loading ? <p className="rj-insights-state" role="status">Gathering your reading story…</p> : error ? <EmptyState title="Your insights couldn’t load" message={error} action={<Button onClick={actions.onRetry}>Try again</Button>} /> : <>

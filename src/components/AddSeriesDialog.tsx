@@ -221,7 +221,6 @@ export default function AddSeriesDialog({ open, onOpenChange, onCloseAutoFocus, 
       <CreationDialogContent
         title={initialSeries ? "Edit series" : "Add book series"}
         description={initialSeries ? "Update the series details shown in your library." : "Create a series entry with a description and optional banner image."}
-        showDescriptionInfo={Boolean(initialSeries)}
         icon={Layers}
         onCloseAutoFocus={onCloseAutoFocus}
       >

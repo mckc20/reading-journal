@@ -449,7 +449,7 @@ export default function LibraryJournal() {
                           </DialogTrigger>
                           <DialogContent className="rj-redesign rj-books-filter-dialog sm:max-w-lg">
                             <DialogHeader>
-                              <DialogTitle infoLabel="How to use tags"
+                              <DialogTitle
                                 info="Tap a tag to filter. Press and hold or right-click to edit or delete it.">Tags</DialogTitle>
                             </DialogHeader>
                             <div className="rj-books-filter-groups">

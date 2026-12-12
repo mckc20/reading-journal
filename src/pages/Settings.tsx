@@ -19,7 +19,6 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { HeadingInfo } from "@/components/ui/heading-info";
 import SetPasswordDialog from "@/components/SetPasswordDialog";
 import SaveCancelBar from "@/components/SaveCancelBar";
 import { SlidingIndicator } from "@/components/ui/sliding-indicator";
@@ -223,10 +222,8 @@ function SettingsSection({
   return (
     <Card data-flat-panel-card className={compact ? "gap-1" : undefined}>
       {showHeading && <CardHeader>
-        <div className="flex min-w-0 items-center gap-1">
-          <CardTitle className="font-sans">{title}</CardTitle>
-          {description && <HeadingInfo label={`More information about ${title}`}>{description}</HeadingInfo>}
-        </div>
+        <CardTitle className="font-sans">{title}</CardTitle>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </CardHeader>}
       <CardContent>{loading ? <LoadingIndicator label={`Loading ${title.toLowerCase()}…`} /> : children}</CardContent>
     </Card>

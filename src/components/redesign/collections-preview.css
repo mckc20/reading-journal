@@ -43,7 +43,6 @@
 
 .rj-collection-detail-header {
   padding-block: calc(26px + env(safe-area-inset-top)) 16px;
-  border-bottom: 1px solid var(--border);
   margin-bottom: 16px;
 }
 .rj-collection-title-group { display: flex; align-items: flex-start; gap: 4px; min-width: 0; max-width: 100%; }
@@ -95,7 +94,6 @@
   .rj-collection-picker-footer > button { flex: 1; }
 }
 .rj-collection-picker-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.rj-collection-picker-list li + li { border-top: 1px solid var(--border); }
 
 .rj-your-collections { margin-block: 28px; }
 .rj-your-collections header {

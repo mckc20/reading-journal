@@ -95,15 +95,6 @@
   :is(.rj-app--library, .rj-app--page-heading) .rj-app-header-wrap { min-height: max(8px, env(safe-area-inset-top)); pointer-events: none; }
   :is(.rj-app--library, .rj-app--page-heading) .rj-navigation { pointer-events: auto; }
   :is(.rj-app--library, .rj-app--page-heading) .rj-app-header { display: block; min-height: 0; margin: 0; border: 0; }
-  .rj-app--library:has(.rj-library-profile) { --app-header-height: calc(52px + env(safe-area-inset-top)); }
-  .rj-app--library:has(.rj-library-profile) .rj-app-header {
-    display: flex;
-    justify-content: flex-end;
-    min-height: var(--app-header-height);
-    margin-inline: 16px;
-    padding-top: env(safe-area-inset-top);
-  }
-  .rj-library-profile { pointer-events: auto; }
   :is(.rj-app--library, .rj-app--page-heading) .rj-app-content { padding-top: 0; }
 
   .rj-app--detail {
@@ -127,7 +118,6 @@
   .rj-app { overflow-x: clip; }
   :is(.rj-app--library, .rj-app--page-heading) { --app-header-height: 82px; }
   :is(.rj-app--library, .rj-app--page-heading) .rj-app-header { position: relative; display: flex; justify-content: center; }
-  .rj-library-profile { position: absolute; right: 0; }
   :is(.rj-app--library, .rj-app--page-heading) .rj-navigation.rj-tab-track { margin: 0; }
   .rj-app .rj-app-header { grid-template-rows: 68px auto; }
   .rj-app .rj-navigation.rj-tab-track { position: relative; bottom: auto; }

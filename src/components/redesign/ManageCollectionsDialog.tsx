@@ -55,7 +55,7 @@ export function ManageCollectionsDialog({ target, title, onClose, onCloseAutoFoc
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onClose(); }}>
-    <CollectionDialogContent className="sm:max-w-lg" closeDisabled={pending} onCloseAutoFocus={onCloseAutoFocus}>
+    <CollectionDialogContent className="gap-3 sm:max-w-lg" closeDisabled={pending} onCloseAutoFocus={onCloseAutoFocus}>
       <DialogHeader>
         <DialogTitle info={<>Choose the collections for “{title}”.</>}>Manage collections</DialogTitle>
       </DialogHeader>
@@ -64,12 +64,13 @@ export function ManageCollectionsDialog({ target, title, onClose, onCloseAutoFoc
           <p role="alert">Your collections couldn’t load.</p>
           <Button variant="outline" onClick={custom.retry}>Try again</Button>
         </div>
-        : collections.length ? <ul className="rj-collection-picker-list" aria-label="Your collections">
+        : collections.length ? <ul className="rj-collection-picker-list space-y-0.5 p-0.5" aria-label="Your collections">
           {collections.map(collection => <li key={collection.id}>
-            <label>
+            <label className="flex min-h-10 cursor-pointer items-center gap-3 rounded-xl bg-muted/40 px-3 py-1.5 hover:bg-muted has-disabled:cursor-default">
               <input type="checkbox" checked={changes[collection.id] ?? savedIds.has(collection.id)} disabled={pending}
+                className="size-4 shrink-0 accent-primary"
                 onChange={event => toggle(collection.id, event.target.checked)} />
-              <span className="break-all">{collection.name}</span>
+              <span className="min-w-0 wrap-anywhere">{collection.name}</span>
             </label>
           </li>)}
         </ul> : <div className="grid justify-items-start gap-2">

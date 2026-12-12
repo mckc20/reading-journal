@@ -5,7 +5,6 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { HeadingInfo, HeadingInfoDismissContext } from "@/components/ui/heading-info"
 import { XIcon } from "lucide-react"
 
 function Dialog({
@@ -73,19 +72,8 @@ const DialogContent = React.forwardRef<
   closeLabel = "Close",
   closeActions,
   overlayClassName,
-  onPointerDownOutside,
-  onEscapeKeyDown,
   ...props
 }, ref) {
-  const dismissHeadingInfo = React.useRef<(() => void) | null>(null)
-
-  function dismissInfo(event: Event) {
-    if (!dismissHeadingInfo.current) return
-    // Dismiss the open tooltip before an outside tap or Escape can dismiss the dialog.
-    event.preventDefault()
-    dismissHeadingInfo.current()
-  }
-
   return (
     <DialogPortal>
       <DialogOverlay className={overlayClassName} />
@@ -97,18 +85,8 @@ const DialogContent = React.forwardRef<
           className
         )}
         {...props}
-        onPointerDownOutside={event => {
-          dismissInfo(event)
-          onPointerDownOutside?.(event)
-        }}
-        onEscapeKeyDown={event => {
-          dismissInfo(event)
-          onEscapeKeyDown?.(event)
-        }}
       >
-        <HeadingInfoDismissContext.Provider value={dismissHeadingInfo}>
-          {children}
-        </HeadingInfoDismissContext.Provider>
+        {children}
         <div className="absolute top-[var(--dialog-close-top,0.5rem)] right-[var(--dialog-close-right,0.5rem)] z-10 flex items-center gap-0.5">
           {closeActions}
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
@@ -165,11 +143,10 @@ function DialogFooter({
 
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title> & { info?: React.ReactNode; infoLabel?: string }
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title> & { info?: React.ReactNode }
 >(function DialogTitle({
   className,
   info,
-  infoLabel,
   ...props
 }, ref) {
   const title = (
@@ -186,10 +163,9 @@ const DialogTitle = React.forwardRef<
   if (!info) return title
 
   return (
-    <div className="flex min-w-0 items-center gap-1" data-slot="dialog-title-with-info">
+    <div className="min-w-0 space-y-1">
       {title}
-      <HeadingInfo label={infoLabel}>{info}</HeadingInfo>
-      <DialogDescription className="sr-only">{info}</DialogDescription>
+      <DialogDescription>{info}</DialogDescription>
     </div>
   )
 })

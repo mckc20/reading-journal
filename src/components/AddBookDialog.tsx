@@ -857,7 +857,6 @@ export default function AddBookDialog({
         fitVisualViewport={Boolean(onCreated)}
         title={editBook ? "Edit book" : "Add book"}
         description={description}
-        showDescriptionInfo={Boolean(editBook)}
         icon={BookOpen}
         onCloseAutoFocus={onCloseAutoFocus}
       >

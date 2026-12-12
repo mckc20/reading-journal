@@ -127,7 +127,6 @@ export function EditCollectionDialog({
   return <Dialog open={open && !bookCreation.creating} onOpenChange={next => { if (!next && !pending) close(); }}>
     <CreationDialogContent className="rj-edit-collection-dialog" title="Edit collection" icon={LibraryBig}
       description="Update collection details, choose books and series, or drag selected items to put them in order."
-      showDescriptionInfo
       fitVisualViewport closeDisabled={pending} onOpenAutoFocus={bookCreation.onOpenAutoFocus}
       onCloseAutoFocus={bookCreation.onCloseAutoFocus}>
       <form className="rj-book-form" onSubmit={event => void save(event)} noValidate>
