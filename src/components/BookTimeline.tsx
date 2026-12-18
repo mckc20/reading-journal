@@ -78,7 +78,7 @@ function BookTimelineRow({
           )}
         </div>
         <div className="min-w-0 space-y-1">
-          <p className="line-clamp-2 font-heading text-base font-medium leading-relaxed underline-offset-4 group-hover:underline group-focus-visible:underline">{book.title}</p>
+          <p className="line-clamp-2 font-heading text-base font-medium italic leading-relaxed underline-offset-4 group-hover:underline group-focus-visible:underline">{book.title}</p>
           {subtitle && <p className="truncate text-sm text-muted-foreground">{subtitle}</p>}
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">

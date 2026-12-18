@@ -8,7 +8,7 @@ interface AuthContextValue {
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: AuthError | null }>;
   requestPasswordReset: (email: string) => Promise<{ error: AuthError | null }>;
-  signOut: () => Promise<void>;
+  signOut: () => Promise<{ error: AuthError | null }>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -52,8 +52,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
-    // onAuthStateChange fires automatically and clears user/session state
+    const { error } = await supabase.auth.signOut();
+    // onAuthStateChange fires automatically and clears user/session state.
+    return { error };
   };
 
   return (

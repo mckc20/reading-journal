@@ -161,7 +161,7 @@ export async function fetchSeriesJournalEntryRecords(seriesId: string): Promise<
 }
 
 export async function fetchAllSeriesJournalEntryRecords(
-  options: { includeReplies?: boolean } = {},
+  options: { includeReplies?: boolean; includeMedia?: boolean } = {},
 ): Promise<SeriesJournalEntryRecord[]> {
   const { supabase } = await import("./supabase");
   let query = supabase
@@ -173,7 +173,8 @@ export async function fetchAllSeriesJournalEntryRecords(
   const { data, error } = await query;
 
   if (error) throw seriesJournalEntryErrorToError(error);
-  return sortSeriesJournalEntryRecords(await withJournalMedia("series_note", (data ?? []) as SeriesJournalEntryRecord[]));
+  const records = (data ?? []) as SeriesJournalEntryRecord[];
+  return sortSeriesJournalEntryRecords(options.includeMedia === false ? records : await withJournalMedia("series_note", records));
 }
 
 export async function createSeriesJournalEntryRecord(input: CreateSeriesJournalEntryRecordInput): Promise<SeriesJournalEntryRecord> {

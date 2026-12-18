@@ -87,9 +87,7 @@ export default function DuplicateOptionsDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{selectedCount === undefined ? `Duplicate this ${kind}?` : selectedCount === 1 ? `Duplicate selected ${kind}?` : `Duplicate ${selectionLabel(kind, selectedCount)}?`}</DialogTitle>
-          <DialogDescription>
-            Choose which related content should be copied.
-          </DialogDescription>
+          <DialogDescription>Choose which related content should be copied.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -112,7 +110,7 @@ export default function DuplicateOptionsDialog({
             </label>
           )}
           <p className="text-xs text-muted-foreground">
-            You can change these defaults in <Link className="underline underline-offset-2 hover:text-foreground" to="/settings/reading" onClick={() => onOpenChange(false)}>Settings → Reading → Library</Link>.
+            You can change these defaults in <Link className="underline underline-offset-2 hover:text-foreground" to="/settings/library" onClick={() => onOpenChange(false)}>Settings → Library</Link>.
           </p>
         </div>
 

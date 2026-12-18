@@ -23,11 +23,19 @@ export const AddMenu: Story = { render: () => <AddLauncher onCreate={noop} /> };
 export const AddMenuOpen: Story = {
   render: () => <AddLauncher onCreate={noop} />,
   play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Add' }));
-    const menu = await within(canvasElement.ownerDocument.body).findByRole('menu');
-    await waitFor(() => expect(within(menu).getByText('Add a book', { exact: true })).toBeVisible());
+    const trigger = within(canvasElement).getByRole('button', { name: 'Add' });
+    const body = within(canvasElement.ownerDocument.body);
+    const pointer = userEvent.setup();
+    await pointer.pointer({ keys: '[MouseLeft>]', target: trigger });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(body.queryByRole('menu')).not.toBeInTheDocument();
+    await pointer.pointer({ keys: '[/MouseLeft]', target: trigger });
+    const menu = await body.findByRole('menu');
+    await waitFor(() => expect(within(menu).getByText('New book', { exact: true })).toBeVisible());
     await Promise.all(menu.getAnimations({ subtree: true }).map(animation => animation.finished));
-    await expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
+    await expect(within(menu).getAllByRole('menuitem').map(item => item.textContent?.trim())).toEqual([
+      'New collection', 'New series', 'New journal entry', 'New book',
+    ]);
   },
 };
 function ProgressWidget({ reference = false }: { reference?: boolean }) {
@@ -105,7 +113,7 @@ export const ProgressSaveError: Story = {
     const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await expect(within(dialog).getByRole('alert')).toHaveTextContent('Unable to save progress');
-    await expect(within(dialog).getByRole('spinbutton', { name: /To what page/ })).toHaveAttribute('aria-valuenow', '246');
+    await expect(within(dialog).getByRole('spinbutton', { name: /What page did you read up to/ })).toHaveAttribute('aria-valuenow', '246');
   },
 };
 export const ProgressSaving: Story = { render: () => <ProgressDialog book={books[1]} onSave={() => new Promise<void>(() => {})} /> };

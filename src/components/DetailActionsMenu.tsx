@@ -1,44 +1,46 @@
-import { useEffect, useMemo, useState } from "react";
-import { Bookmark, Copy, PauseCircle, Pencil, Play, Send, Share2, Trash2 } from "lucide-react";
-import OverflowMenu from "@/components/OverflowMenu";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Bookmark, Copy, ExternalLink, ListPlus, MoreHorizontal, PauseCircle, Pencil, Play, Send, Share2, Trash2 } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import DeleteSeriesBooksOption from "@/components/DeleteSeriesBooksOption";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogActionRow,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ManageCollectionsDialog } from "@/components/redesign/ManageCollectionsDialog";
+import type { CollectionTarget } from "@/lib/customCollections";
 import { cn } from "@/lib/utils";
 
-type DetailKind = "book" | "author" | "series";
+type DetailKind = "book" | "author" | "series" | "genre";
 
 interface DetailActionsMenuProps {
   kind: DetailKind;
   label: string;
   shareLinkLabel?: string;
-  shareAttachmentLabel: string;
+  shareAttachmentLabel?: string;
+  showShare?: boolean;
+  beforeMore?: ReactNode;
+  sourceUrl?: string;
+  onRemove?: () => void;
   onPause?: () => void;
   pauseTitle?: string;
   pauseDescription?: string;
   onResume?: () => void;
-  onEdit?: () => void;
-  onDuplicate?: () => void;
+  onEdit?: (trigger?: HTMLElement) => void;
+  onDuplicate?: (trigger?: HTMLElement) => void;
   onWishlist?: () => void;
-  onDelete: (deleteLinkedBooks?: boolean) => void | Promise<void>;
-  onSendAttachment: () => void;
-  deleteTitle: string;
-  deleteDescription: string;
+  collectionTarget?: CollectionTarget;
+  onDelete?: (deleteLinkedBooks?: boolean) => void | Promise<void>;
+  onSendAttachment?: () => void;
+  deleteTitle?: string;
+  deleteDescription?: string;
   deleteConfirmLabel?: string;
+  deleteMenuLabel?: string;
   className?: string;
-  buttonClassName?: string;
-}
-
-function entityLabel(kind: DetailKind): string {
-  if (kind === "book") return "book";
-  if (kind === "author") return "author";
-  return "series";
 }
 
 export default function DetailActionsMenu({
@@ -46,6 +48,10 @@ export default function DetailActionsMenu({
   label,
   shareLinkLabel = "Copy link to this page",
   shareAttachmentLabel,
+  showShare = true,
+  beforeMore,
+  sourceUrl,
+  onRemove,
   onPause,
   pauseTitle = "Pause this book?",
   pauseDescription = "Are you sure you want to pause this book? Reading time will stop until you resume it.",
@@ -53,28 +59,43 @@ export default function DetailActionsMenu({
   onEdit,
   onDuplicate,
   onWishlist,
+  collectionTarget,
   onDelete,
   onSendAttachment,
   deleteTitle,
   deleteDescription,
   deleteConfirmLabel = "Delete",
+  deleteMenuLabel = "Delete",
   className,
-  buttonClassName,
 }: DetailActionsMenuProps) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const shareTriggerRef = useRef<HTMLButtonElement>(null);
+  const openingDialog = useRef(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLinkedBooks, setDeleteLinkedBooks] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const hasMoreActions = Boolean(onPause || onResume || onDuplicate || onWishlist || collectionTarget || onDelete || sourceUrl || onRemove);
 
-  const currentUrl = useMemo(() => window.location.href, []);
   useEffect(() => {
     if (!shareOpen) setCopyStatus(null);
   }, [shareOpen]);
 
+  function openDialog(open: () => void) {
+    openingDialog.current = true;
+    open();
+  }
+
+  function restoreTriggerFocus(event: Event) {
+    event.preventDefault();
+    triggerRef.current?.focus({ preventScroll: true });
+  }
+
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(currentUrl);
+      await navigator.clipboard.writeText(window.location.href);
       setCopyStatus("Link copied.");
     } catch {
       setCopyStatus("Could not copy link.");
@@ -83,7 +104,7 @@ export default function DetailActionsMenu({
 
   async function runDelete() {
     setDeleteOpen(false);
-    await onDelete(kind === "series" && deleteLinkedBooks);
+    await onDelete?.(kind === "series" && deleteLinkedBooks);
   }
 
   async function runPause() {
@@ -92,93 +113,94 @@ export default function DetailActionsMenu({
   }
 
   return (
-    <div className={cn("relative", className)}>
-      <OverflowMenu label="More actions" className={cn(
-          "h-8 w-8 rounded-full border-0 bg-transparent text-foreground/80 shadow-none hover:bg-transparent hover:text-foreground focus-visible:border-transparent focus-visible:ring-0",
-          buttonClassName,
-        )}>{(close) => <>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-muted"
-            onClick={() => {
-              close();
-              setShareOpen(true);
-            }}
-          >
-            <Share2 className="h-4 w-4" />
-            Share
-          </button>
-          {onPause && (
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-muted"
-              onClick={() => {
-                close();
-                setPauseOpen(true);
+    <div className={cn("relative flex items-center gap-1", className)}>
+      {onEdit && (
+        <Button type="button" variant="ghost" size="icon-lg" className="size-11" aria-label={`Edit ${kind}`} onClick={(event) => onEdit(event.currentTarget)}>
+          <Pencil aria-hidden="true" />
+        </Button>
+      )}
+      {showShare && <Button ref={shareTriggerRef} type="button" variant="ghost" size="icon-lg" className="size-11" aria-label={`Share ${kind}`} aria-haspopup="dialog" onClick={() => setShareOpen(true)}>
+        <Share2 aria-hidden="true" />
+      </Button>}
+      {beforeMore}
+      {hasMoreActions && (
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <Button ref={triggerRef} variant="ghost" size="icon-lg" className="size-11" aria-label="More actions">
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              className="rj-add-menu"
+              align="end"
+              sideOffset={8}
+              collisionPadding={12}
+              onCloseAutoFocus={(event) => {
+                if (openingDialog.current) event.preventDefault();
+                openingDialog.current = false;
               }}
             >
-              <PauseCircle className="h-4 w-4" />
-              Pause
-            </button>
-          )}
-          {onResume && (
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-muted"
-              onClick={() => {
-                close();
-                onResume();
-              }}
-            >
-              <Play className="h-4 w-4" />
-              Resume
-            </button>
-          )}
-          {onEdit && (
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-muted"
-              onClick={() => {
-                close();
-                onEdit();
-              }}
-            >
-              <Pencil className="h-4 w-4" />
-              Edit
-            </button>
-          )}
-          {onDuplicate && (
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-muted"
-              onClick={() => {
-                close();
-                onDuplicate();
-              }}
-            >
-              <Copy className="h-4 w-4" />
-              Duplicate
-            </button>
-          )}
-          {onWishlist && <button type="button" className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { close(); onWishlist(); }}><Bookmark className="h-4 w-4" />Move to Wishlist</button>}
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm text-destructive hover:bg-muted"
-            onClick={() => {
-              close();
-              setDeleteLinkedBooks(false);
-              setDeleteOpen(true);
-            }}
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete
-          </button>
-        </>}</OverflowMenu>
+              {onPause && (
+                <DropdownMenu.Item onSelect={() => openDialog(() => setPauseOpen(true))}>
+                  <PauseCircle aria-hidden="true" className="size-4" />
+                  Pause
+                </DropdownMenu.Item>
+              )}
+              {onResume && (
+                <DropdownMenu.Item onSelect={onResume}>
+                  <Play aria-hidden="true" className="size-4" />
+                  Resume
+                </DropdownMenu.Item>
+              )}
+              {onDuplicate && (
+                <DropdownMenu.Item onSelect={() => openDialog(() => onDuplicate(triggerRef.current ?? undefined))}>
+                  <Copy aria-hidden="true" className="size-4" />
+                  Duplicate
+                </DropdownMenu.Item>
+              )}
+              {onWishlist && (
+                <DropdownMenu.Item onSelect={onWishlist}>
+                  <Bookmark aria-hidden="true" className="size-4" />
+                  Move to Wishlist
+                </DropdownMenu.Item>
+              )}
+              {collectionTarget && (
+                <DropdownMenu.Item onSelect={() => openDialog(() => setCollectionsOpen(true))}>
+                  <ListPlus aria-hidden="true" className="size-4" />
+                  Manage collections
+                </DropdownMenu.Item>
+              )}
+              {sourceUrl && <DropdownMenu.Item asChild>
+                <a href={sourceUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink aria-hidden="true" className="size-4" />
+                  View source
+                </a>
+              </DropdownMenu.Item>}
+              {onRemove || onDelete ? (
+                <DropdownMenu.Item className="text-destructive" onSelect={onRemove ?? (() => openDialog(() => {
+                  setDeleteLinkedBooks(false);
+                  setDeleteOpen(true);
+                }))}>
+                  <Trash2 aria-hidden="true" className="size-4" />
+                  {deleteMenuLabel}
+                </DropdownMenu.Item>
+              ) : null}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
 
-      <Dialog open={shareOpen} onOpenChange={setShareOpen}>
-        <DialogContent className="sm:max-w-md">
+      {collectionsOpen && collectionTarget && <ManageCollectionsDialog target={collectionTarget} title={label}
+        onClose={() => setCollectionsOpen(false)} onCloseAutoFocus={restoreTriggerFocus} />}
+
+      {showShare && <Dialog open={shareOpen} onOpenChange={setShareOpen}>
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          shareTriggerRef.current?.focus({ preventScroll: true });
+        }}>
           <DialogHeader>
-            <DialogTitle>Share this {entityLabel(kind)}</DialogTitle>
+            <DialogTitle>Share this {kind}</DialogTitle>
             <DialogDescription>{label}</DialogDescription>
           </DialogHeader>
 
@@ -187,51 +209,55 @@ export default function DetailActionsMenu({
               <Share2 className="mr-2 h-4 w-4" />
               {shareLinkLabel}
             </Button>
-            <Button type="button" className="w-full justify-start" onClick={onSendAttachment}>
-              <Send className="mr-2 h-4 w-4" />
-              {shareAttachmentLabel}
-            </Button>
+            {onSendAttachment && shareAttachmentLabel && (
+              <Button type="button" className="w-full justify-start" onClick={onSendAttachment}>
+                <Send className="mr-2 h-4 w-4" />
+                {shareAttachmentLabel}
+              </Button>
+            )}
             {copyStatus && <p className="text-xs text-muted-foreground">{copyStatus}</p>}
           </div>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
 
       {onPause && (
         <Dialog open={pauseOpen} onOpenChange={setPauseOpen}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="sm:max-w-md" onCloseAutoFocus={restoreTriggerFocus}>
             <DialogHeader>
               <DialogTitle>{pauseTitle}</DialogTitle>
               <DialogDescription>{pauseDescription}</DialogDescription>
             </DialogHeader>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <DialogActionRow>
               <Button type="button" variant="outline" onClick={() => setPauseOpen(false)}>
                 Cancel
               </Button>
               <Button type="button" onClick={() => void runPause()}>
                 Pause
               </Button>
-            </div>
+            </DialogActionRow>
           </DialogContent>
         </Dialog>
       )}
 
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{deleteTitle}</DialogTitle>
-            <DialogDescription>{deleteDescription}</DialogDescription>
-          </DialogHeader>
-          {kind === "series" && <DeleteSeriesBooksOption checked={deleteLinkedBooks} onChange={setDeleteLinkedBooks} />}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="destructive" onClick={() => void runDelete()}>
-              {deleteConfirmLabel}{kind === "series" && deleteLinkedBooks ? " series and books" : ""}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {onDelete && (
+        <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+          <DialogContent className="sm:max-w-md" onCloseAutoFocus={restoreTriggerFocus}>
+            <DialogHeader>
+              <DialogTitle>{deleteTitle}</DialogTitle>
+              <DialogDescription>{deleteDescription}</DialogDescription>
+            </DialogHeader>
+            {kind === "series" && <DeleteSeriesBooksOption checked={deleteLinkedBooks} onChange={setDeleteLinkedBooks} />}
+            <DialogActionRow>
+              <Button type="button" variant="destructive" onClick={() => void runDelete()}>
+                {deleteConfirmLabel}{kind === "series" && deleteLinkedBooks ? " series and books" : ""}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
+                Cancel
+              </Button>
+            </DialogActionRow>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

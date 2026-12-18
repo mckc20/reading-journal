@@ -3,8 +3,8 @@ import { CheckCircle2, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   Dialog,
+  DialogActionRow,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -64,10 +64,7 @@ export default function ReleaseNotesDialog() {
             New release note
           </div>
 
-          <DialogTitle className="text-2xl">{releaseNote.title}</DialogTitle>
-          <DialogDescription className="max-w-lg text-base">
-            {releaseNote.summary}
-          </DialogDescription>
+          <DialogTitle className="text-2xl" info={releaseNote.summary}>{releaseNote.title}</DialogTitle>
           <p className="text-xs text-muted-foreground">
             Published {formatReleaseNoteDate(releaseNote.published_at)} · {releaseNote.version}
           </p>
@@ -105,7 +102,7 @@ export default function ReleaseNotesDialog() {
             </Link>
           </Button>
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <DialogActionRow>
             <Button
               type="button"
               variant="outline"
@@ -117,7 +114,7 @@ export default function ReleaseNotesDialog() {
             <Button type="button" onClick={() => void handleAcknowledge()} disabled={saving}>
               Got it
             </Button>
-          </div>
+          </DialogActionRow>
         </div>
       </DialogContent>
     </Dialog>

@@ -1,7 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { AppHeading } from "@/components/design/Typography";
+import { curvedLinePath } from "@/lib/chartLinePath";
+import { ChartReferenceLegend, ChartReferenceLine } from "@/components/design/ChartReferenceLine";
+import ChartScrubGuide from "@/components/design/ChartScrubGuide";
+import { useChartScrub } from "@/hooks/useChartScrub";
 import ChartTooltip from "@/components/design/ChartTooltip";
 import type { ChartDatum } from "@/components/design/VerticalBarChart";
+import { useChartEntrance } from "@/hooks/useChartEntrance";
+import { useChartPointTransition } from "@/hooks/useChartPointTransition";
 import { cn } from "@/lib/utils";
 
 interface LineChartProps {
@@ -10,6 +16,9 @@ interface LineChartProps {
   formatValue: (value: number) => string;
   empty?: ReactNode;
   ariaLabel?: string;
+  maxXLabels?: number;
+  yAxisMaximum?: number;
+  referenceLine?: { value: number; label: string };
   variant?: "default" | "timeline";
 }
 
@@ -20,11 +29,15 @@ export default function LineChart({
   empty = "No data for this chart yet.",
   ariaLabel = "Line chart",
   variant = "default",
+  maxXLabels,
+  yAxisMaximum = 0,
+  referenceLine,
 }: LineChartProps) {
   const timeline = variant === "timeline";
   const gradientId = `line-chart-fill-${useId().replace(/:/g, "")}`;
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const chartRef = useRef<HTMLDivElement>(null);
+  const motion = useChartEntrance<HTMLDivElement>();
+  const chartRef = motion.ref;
   useEffect(() => {
     if (activeKey === null) return;
     const dismissOutside = (event: PointerEvent) => {
@@ -39,9 +52,11 @@ export default function LineChart({
       document.removeEventListener("pointerdown", dismissOutside);
       document.removeEventListener("keydown", dismissEscape);
     };
-  }, [activeKey]);
+  }, [activeKey, chartRef]);
   const maxValue = Math.max(...data.map((point) => point.value), 0);
-  const yAxisMax = maxValue > 0 ? maxValue : 1;
+  const scaleMaximum = Math.max(maxValue, yAxisMaximum);
+  const showPlot = data.length > 0 && (scaleMaximum > 0 || data.some((point) => point.displayValue !== undefined));
+  const yAxisMax = scaleMaximum || 1;
   const yTicks = [yAxisMax, yAxisMax / 2, 0];
   const chartHeight = 176;
   const points = useMemo(() => {
@@ -58,32 +73,34 @@ export default function LineChart({
   }, [data, yAxisMax, timeline]);
   const activePoint = activeKey ? points.find((point) => point.key === activeKey) ?? null : null;
   const labelStep = useMemo(() => {
+    if (maxXLabels !== undefined) return Math.max(1, Math.ceil((data.length - 1) / (maxXLabels - 1)));
     if (data.length <= 10) return 1;
     if (data.length <= 28) return 2;
     if (data.length <= 42) return 3;
     if (data.length <= 56) return 4;
     return 7;
-  }, [data.length]);
+  }, [data.length, maxXLabels]);
   const gridStyle = useMemo(
     () => ({ gridTemplateColumns: `repeat(${Math.max(data.length, 1)}, minmax(0, 1fr))` }),
     [data.length],
   );
-  const linePoints = points.map((point) => `${point.x},${point.y}`).join(" ");
-  const areaPoints =
-    points.length > 0
-      ? `0,${chartHeight} ${points.map((point) => `${point.x},${point.y}`).join(" ")} 100,${chartHeight}`
-      : "";
+  const positions = useChartPointTransition(points, showPlot);
+  const positionsByKey = new Map(positions.map((point) => [point.key, point]));
+  const activePosition = activePoint && (positionsByKey.get(activePoint.key) ?? activePoint);
+  const curvedLine = curvedLinePath(positions);
+
+  const scrubHandlers = useChartScrub(points, setActiveKey);
 
   return (
-    <div ref={chartRef} className={timeline ? "space-y-3" : "rounded-lg bg-muted/20 p-4"}>
-      {title ? timeline ? <h4 className="text-sm font-medium">{title}</h4> : <AppHeading level={4}>{title}</AppHeading> : null}
-      {data.length === 0 || maxValue <= 0 ? (
+    <div {...motion} className={cn("rj-chart-surface", timeline && "space-y-3")}>
+      {title && <AppHeading level={4} className={cn("italic", timeline && "text-sm")}>{title}</AppHeading>}
+      {!showPlot ? (
         <div className={timeline ? "rounded-md border bg-background/80 p-3 text-sm text-muted-foreground" : "mt-4 flex min-h-36 items-center justify-center rounded-lg bg-muted/20 px-4 text-center text-sm text-muted-foreground"}>
           {empty}
         </div>
       ) : (
         <div className={title && !timeline ? "mt-4 space-y-2" : "space-y-2"}>
-          <div className={cn("grid gap-2", timeline ? "grid-cols-[4.5rem_minmax(0,1fr)]" : "grid-cols-[3rem_1fr]")}>
+          <div className={cn("grid gap-2", timeline ? "grid-cols-[max-content_minmax(0,1fr)]" : "grid-cols-[3rem_1fr]")}>
             <div className={cn("flex h-44 flex-col justify-between text-[10px] text-muted-foreground", !timeline && "text-right")}>
               {yTicks.map((tick, index) => (
                 <span key={`${tick}-${index}`}>{formatValue(tick)}</span>
@@ -91,21 +108,26 @@ export default function LineChart({
             </div>
             <div className="min-w-0">
               <div className="space-y-2 px-1">
-                <div className="relative h-44 w-full">
+                <div
+                  className="relative h-44 w-full touch-none cursor-crosshair"
+                  {...scrubHandlers}
+                >
                   <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
                     <div className="border-t border-border/70" />
                     <div className="border-t border-border/50" />
                     <div className="border-t border-border/70" />
                   </div>
 
-                  {activePoint && (
-                    <ChartTooltip xPercent={activePoint.x} y={activePoint.y}>
-                      {activePoint.label}: {formatValue(activePoint.value)}
+                  {referenceLine && <ChartReferenceLine value={referenceLine.value} max={yAxisMax} animate />}
+                  {activePosition && <ChartScrubGuide x={activePosition.x} y={activePosition.y} />}
+                  {activePoint && activePosition && (
+                    <ChartTooltip xPercent={activePosition.x} y={activePosition.y}>
+                      {activePoint.label}: {activePoint.displayValue ?? formatValue(activePoint.value)}
                     </ChartTooltip>
                   )}
 
                   <svg
-                    className="absolute inset-0 z-[2] overflow-visible"
+                    className="rj-chart-line absolute inset-0 z-[2] overflow-visible"
                     width="100%"
                     height={chartHeight}
                     viewBox={`0 0 100 ${chartHeight}`}
@@ -120,9 +142,11 @@ export default function LineChart({
                         <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
                       </linearGradient>
                     </defs>
-                    <polygon points={areaPoints} fill={`url(#${gradientId})`} />
-                    <polyline
-                      points={linePoints}
+                    {positions.length > 1 && (
+                      <path d={`${curvedLine} L 100,${chartHeight} L 0,${chartHeight} Z`} fill={`url(#${gradientId})`} />
+                    )}
+                    <path
+                      d={curvedLine}
                       fill="none"
                       stroke="var(--primary)"
                       strokeWidth="2.5"
@@ -132,29 +156,23 @@ export default function LineChart({
                     />
                   </svg>
 
-                  {points.map((point) => (
-                    <button
-                      key={point.key}
-                      type="button"
-                      className="absolute z-[3] flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-                      style={{ left: `${point.x}%`, top: `${point.y}px` }}
-                      onPointerEnter={(event) => { if (event.pointerType === "mouse") setActiveKey(point.key); }}
-                      onPointerLeave={(event) => { if (event.pointerType === "mouse") setActiveKey(null); }}
-                      onPointerDown={(event) => {
-                        if (event.pointerType === "touch") setActiveKey((key) => key === point.key ? null : point.key);
-                      }}
-                      onFocus={(event) => {
-                        if (event.currentTarget.matches(":focus-visible")) setActiveKey(point.key);
-                      }}
-                      onBlur={() => setActiveKey((key) => key === point.key ? null : key)}
-                      aria-label={`${point.label}: ${formatValue(point.value)}`}
-                    >
-                      <span className={timeline
-                        ? "mx-auto block h-[clamp(0.4rem,0.65vw,0.55rem)] w-[clamp(0.4rem,0.65vw,0.55rem)] rounded-full border bg-primary"
-                        : "block h-2.5 w-2.5 rounded-full border-2 border-background bg-primary shadow-sm"}
-                        style={timeline ? { borderColor: "color-mix(in oklch, var(--muted) 20%, var(--background))" } : undefined} />
-                    </button>
-                  ))}
+                  {points.map((point) => {
+                    const position = positionsByKey.get(point.key) ?? point;
+                    return (
+                      <button
+                        key={point.key}
+                        type="button"
+                        className="rj-chart-point absolute z-[3] flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                        style={{ left: `${position.x}%`, top: `${position.y}px`, animationDelay: `${point.x * 4}ms` }}
+                        onFocus={(event) => {
+                          if (event.currentTarget.matches(":focus-visible")) setActiveKey(point.key);
+                        }}
+                        onBlur={() => setActiveKey((key) => key === point.key ? null : key)}
+                        aria-label={`${point.label}: ${point.displayValue ?? formatValue(point.value)}`}
+                      >
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className={timeline ? "relative h-4 w-full" : "grid w-full gap-1"} style={timeline ? undefined : gridStyle}>
@@ -172,11 +190,11 @@ export default function LineChart({
                       {point.mobileAxisLabel !== undefined ? <>
                         <span className="sm:hidden">{index % 2 === 0 ? point.mobileAxisLabel : ""}</span>
                         <span className="hidden sm:inline">{data.length <= 10 || index === 0 || index === data.length - 1 || index % labelStep === 0 ? point.label : ""}</span>
-                      </> : data.length <= 10 ||
+                      </> : (maxXLabels === undefined && data.length <= 10) ||
                       index === 0 ||
                       index === data.length - 1 ||
                       index % labelStep === 0
-                        ? point.label
+                        ? point.axisLabel ?? point.label
                         : ""}
                     </span>
                   ))}
@@ -184,6 +202,7 @@ export default function LineChart({
               </div>
             </div>
           </div>
+          {referenceLine && <ChartReferenceLegend label={referenceLine.label} />}
         </div>
       )}
     </div>

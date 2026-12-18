@@ -1,7 +1,7 @@
-import type { JournalEntityType, JournalEntrySource, JournalEntryVisibility } from "@/types";
+import type { JournalScopeType, JournalEntrySource, JournalEntryVisibility } from "@/types";
 
 export interface JournalVisibilityKey {
-  entityType: JournalEntityType;
+  entityType: JournalScopeType;
   entityId: string;
   source: JournalEntrySource;
   sourceId: string;
@@ -25,15 +25,12 @@ export function getHiddenJournalEntryKeys(hiddenEntries: JournalEntryVisibility[
 }
 
 export async function fetchHiddenJournalEntries(
-  entityType: JournalEntityType,
-  entityId: string,
+  entity?: { type: JournalScopeType; id: string },
 ): Promise<JournalEntryVisibility[]> {
   const { supabase } = await import("./supabase");
-  const { data, error } = await supabase
-    .from("journal_entry_visibility")
-    .select("*")
-    .eq("entity_type", entityType)
-    .eq("entity_id", entityId);
+  let query = supabase.from("journal_entry_visibility").select("*");
+  if (entity) query = query.eq("entity_type", entity.type).eq("entity_id", entity.id);
+  const { data, error } = await query;
 
   if (error) throw new Error(error.message);
   return (data ?? []) as JournalEntryVisibility[];

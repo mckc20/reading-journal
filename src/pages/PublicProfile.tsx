@@ -2,11 +2,13 @@ import LoadingIndicator from "@/components/LoadingIndicator";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MessageCircle, UserRound } from "lucide-react";
+import { FavoriteStats } from "@/components/profile/FavoriteStats";
+import { getPublicFavoriteStats } from "@/lib/profiles";
 import { AppHeading } from "@/components/design";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context";
 import { createOrGetDirectChat, getPublicProfile } from "@/lib/chat";
-import type { PublicProfile } from "@/types";
+import type { ProfileFavoriteStats, PublicProfile } from "@/types";
 
 function profileLabel(profile: PublicProfile): string {
   return profile.display_name?.trim() || profile.username?.trim() || "Unknown user";
@@ -33,6 +35,7 @@ export default function PublicProfilePage() {
   const { profileId } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [favorites, setFavorites] = useState<ProfileFavoriteStats | null>(null);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [startingChat, setStartingChat] = useState(false);
@@ -43,6 +46,13 @@ export default function PublicProfilePage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setFavorites(null);
+
+    void getPublicFavoriteStats(profileId)
+      .then((stats) => {
+        if (!cancelled) setFavorites(stats);
+      })
+      .catch(() => undefined);
 
     getPublicProfile(profileId)
       .then((nextProfile) => {
@@ -109,6 +119,8 @@ export default function PublicProfilePage() {
       </div>
 
       {profile.bio && <p className="whitespace-pre-wrap text-sm leading-relaxed">{profile.bio}</p>}
+
+      {favorites && <FavoriteStats stats={favorites} />}
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 

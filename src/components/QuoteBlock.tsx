@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
@@ -10,6 +10,18 @@ interface QuoteBlockProps {
   contentClassName?: string;
   attributionClassName?: string;
   markClassName?: string;
+}
+
+const defaultQuoteMarkClassName = "font-serif text-4xl font-semibold leading-none text-primary";
+const QuoteMarkStyleContext = createContext(defaultQuoteMarkClassName);
+
+export function ClosingQuoteMark() {
+  const markClassName = useContext(QuoteMarkStyleContext);
+  return (
+    <span data-quote-closing aria-hidden="true" className={cn(markClassName, "relative top-0.5 ms-1.5 align-middle leading-[0]")}>
+      {"\u2060”"}
+    </span>
+  );
 }
 
 export default function QuoteBlock({
@@ -27,36 +39,26 @@ export default function QuoteBlock({
   useLayoutEffect(() => {
     const markdownBlocks = contentRef.current?.querySelectorAll(".journal-markdown");
     const markdown = markdownBlocks?.[markdownBlocks.length - 1];
-    let target = markdown?.lastElementChild ?? null;
-    // Place the mark inside the final text block, so formatted paragraphs and
-    // lists keep their layout while the mark flows directly after the text.
-    while (target?.lastElementChild && target.matches("ul, ol, blockquote, div") && !target.lastElementChild.hasAttribute("data-quote-closing")) {
-      target = target.lastElementChild;
+    if (!markdown) {
+      setClosingMarkTarget(null);
+      return;
     }
-    if (target?.matches("img, hr, br, input")) target = markdown ?? null;
-    setClosingMarkTarget(target);
+    // Find the last text block even if a list, image or divider ends the Markdown.
+    const walker = document.createTreeWalker(markdown, NodeFilter.SHOW_TEXT);
+    let text = walker.lastChild();
+    while (text && (!text.textContent?.trim() || text.parentElement?.closest("[data-quote-closing]"))) {
+      text = walker.previousNode();
+    }
+    setClosingMarkTarget(
+      text?.parentElement?.closest("p, li, td, th, pre, h1, h2, h3, h4, h5, h6, blockquote, div") ?? null,
+    );
   }, [children]);
 
-  const quotationMarkClassName = cn(
-    "font-serif text-4xl font-semibold leading-none text-primary",
-    markClassName,
-  );
-
-  const closingMark = (
-    <span data-quote-closing aria-hidden="true" className={cn(quotationMarkClassName, "relative top-3 ml-5 inline-block align-top")}>
-      ”
-    </span>
-  );
+  const quotationMarkClassName = cn(defaultQuoteMarkClassName, markClassName);
 
   return (
-    <figure className={cn("grid grid-cols-[2.25rem_1fr] gap-x-3", className)}>
-      <div aria-hidden="true" className="flex justify-center">
-        <span
-          className={quotationMarkClassName}
-        >
-          “
-        </span>
-      </div>
+    <figure className={cn("grid grid-cols-[max-content_minmax(0,1fr)] gap-x-1.5", className)}>
+      <span aria-hidden="true" className={quotationMarkClassName}>“</span>
       <div className="min-w-0">
         <blockquote
           ref={contentRef}
@@ -65,8 +67,10 @@ export default function QuoteBlock({
             contentClassName,
           )}
         >
-          {children}
-          {closingMarkTarget ? createPortal(closingMark, closingMarkTarget) : closingMark}
+          <QuoteMarkStyleContext.Provider value={quotationMarkClassName}>
+            {children}
+            {closingMarkTarget && createPortal(<ClosingQuoteMark />, closingMarkTarget)}
+          </QuoteMarkStyleContext.Provider>
         </blockquote>
         {(attribution || actions) && (
           <figcaption

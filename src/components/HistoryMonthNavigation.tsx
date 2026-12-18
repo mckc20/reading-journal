@@ -5,7 +5,7 @@ type HistoryMonth = {
   label: string;
 };
 
-export default function HistoryMonthNavigation({ months }: { months: HistoryMonth[] }) {
+export default function HistoryMonthNavigation({ months, embedded = false }: { months: HistoryMonth[]; embedded?: boolean }) {
   const navRef = useRef<HTMLElement>(null);
   const draggingPointer = useRef<number | null>(null);
   const touched = useRef(false);
@@ -78,7 +78,7 @@ export default function HistoryMonthNavigation({ months }: { months: HistoryMont
     <nav
       ref={navRef}
       aria-label="Reading history months"
-      className="fixed right-1 top-1/2 z-30 -translate-y-1/2 select-none [-webkit-touch-callout:none] sm:right-3"
+      className={`${embedded ? "absolute" : "fixed"} right-1 top-1/2 z-30 -translate-y-1/2 select-none [-webkit-touch-callout:none] sm:right-3`}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         touched.current = event.pointerType !== "mouse";

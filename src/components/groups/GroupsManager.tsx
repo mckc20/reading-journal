@@ -1,3 +1,4 @@
+import { SeriesCoverStack } from "@/components/redesign/SeriesCoverStack";
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -10,7 +11,6 @@ import {
   FileSearchCorner,
   LibraryBig,
   MessageCircle,
-  MessageCirclePlus,
   Pencil,
   Plus,
   Reply,
@@ -22,8 +22,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { AppHeading, HeadingDescription } from "@/components/design";
-import AddChatDialog from "@/components/AddChatDialog";
+import { AppHeading } from "@/components/design";
 import BookCard from "@/components/BookCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SearchPickerInput } from "@/components/ui/search-picker";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -69,6 +69,7 @@ import {
   getChatThreads,
   getMessagePreview,
   markChatRead,
+  searchPublicProfiles,
   sendChatMessage,
   saveChatAttachment,
   toChatErrorMessage,
@@ -83,6 +84,8 @@ import { createSeriesJournalEntryRecord, fetchAllSeriesJournalEntryRecords } fro
 import { createAuthorJournalEntryRecord, fetchAllAuthorJournalEntryRecords } from "@/lib/authorJournal";
 import { useSeries } from "@/hooks/useSeries";
 import { cn } from "@/lib/utils";
+import { bookJournalHref, entityJournalHref } from "@/lib/journalLinks";
+import { libraryAuthorFiltersPath } from "@/lib/libraryRedirects";
 import type {
   Book,
   AuthorJournalEntryRecord,
@@ -382,7 +385,6 @@ async function importAuthorPhotosForBookSnapshot({
 function attachmentImage(attachment: ChatAttachmentPayload): string | null {
   if (attachment.type === "book") return attachment.book.cover_url ?? null;
   if (attachment.type === "author") return attachment.author.photo_url ?? null;
-  if (attachment.type === "series") return attachment.series.cover_url ?? attachment.series.books[0]?.cover_url ?? null;
   return null;
 }
 
@@ -394,6 +396,11 @@ function attachmentSecondaryInfo(attachment: ChatAttachmentPayload): string | nu
 }
 
 function AttachmentThumbnail({ attachment }: { attachment: ChatAttachmentPayload }) {
+  if (attachment.type === "series") {
+    return <SeriesCoverStack books={attachment.series.books} fallback={{
+      title: attachment.series.name, cover_url: attachment.series.cover_url,
+    }} className="max-w-16 shrink-0" />;
+  }
   const image = attachmentImage(attachment);
   const Icon = attachment.type === "author" ? UserRound : attachment.type === "note" ? StickyNote : BookOpen;
   const isAuthor = attachment.type === "author";
@@ -408,6 +415,11 @@ function AttachmentThumbnail({ attachment }: { attachment: ChatAttachmentPayload
 }
 
 function AttachmentCardImage({ attachment }: { attachment: ChatAttachmentPayload }) {
+  if (attachment.type === "series") {
+    return <SeriesCoverStack books={attachment.series.books} fallback={{
+      title: attachment.series.name, cover_url: attachment.series.cover_url,
+    }} className="mx-auto max-w-36" />;
+  }
   const image = attachmentImage(attachment);
   const Icon = attachment.type === "author" ? UserRound : BookOpen;
   const isAuthor = attachment.type === "author";
@@ -633,7 +645,11 @@ function formatAttachmentSaveReceipt(receipts: ChatAttachmentSaveReceipt[]): str
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} saved this attachment to their library.`;
 }
 
-export function GroupsManager() {
+export function GroupsManager({ embedded = false, initialQuery = "", onOpenUser }: {
+  embedded?: boolean;
+  initialQuery?: string;
+  onOpenUser?: (profile: PublicProfile, query: string) => void;
+} = {}) {
   const { user } = useAuth();
   const { authors: authorRecords, addAuthor, editAuthor } = useAuthorsContext();
   const { books, wishlistBooks, addBook, updateBook } = useBooksContext();
@@ -641,6 +657,9 @@ export function GroupsManager() {
   const navigate = useNavigate();
   const location = useLocation();
   const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [conversationQuery, setConversationQuery] = useState(initialQuery);
+  const [openedUser, setOpenedUser] = useState<PublicProfile | null>(null);
+  const [peopleSearch, setPeopleSearch] = useState<{ query: string; results: PublicProfile[]; failed?: boolean }>();
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
   const [messages, setMessages] = useState<GroupMessage[]>([]);
   const [savedAttachmentMessageIds, setSavedAttachmentMessageIds] = useState<Set<string>>(new Set());
@@ -654,7 +673,6 @@ export function GroupsManager() {
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const [panelWidths, setPanelWidths] = useState<ChatPanelWidths>(getStoredChatPanelWidths);
   const [savingAttachmentMessageIds, setSavingAttachmentMessageIds] = useState<Set<string>>(new Set());
-  const [addChatOpen, setAddChatOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
   const [attachmentPicker, setAttachmentPicker] = useState<AttachmentPickerMode | null>(null);
   const [attachmentSearch, setAttachmentSearch] = useState("");
@@ -837,6 +855,7 @@ export function GroupsManager() {
   }, []);
 
   useEffect(() => {
+    if (embedded) return;
     const state = location.state as { openAttachmentPicker?: OpenAttachmentState } | null;
     const launch = state?.openAttachmentPicker;
     if (!launch) return;
@@ -845,16 +864,17 @@ export function GroupsManager() {
     setAttachmentSearch("");
 
     navigate(location.pathname + location.search, { replace: true });
-  }, [location.key, location.pathname, location.search, location.state, navigate]);
+  }, [embedded, location.key, location.pathname, location.search, location.state, navigate]);
 
   useEffect(() => {
+    if (embedded) return;
     const state = location.state as { preferredGroupId?: string } | null;
     if (!state?.preferredGroupId) return;
 
     void loadThreads(state.preferredGroupId);
     setMobileThreadOpen(true);
     navigate(location.pathname + location.search, { replace: true });
-  }, [location.key, location.pathname, location.search, location.state, navigate]);
+  }, [embedded, location.key, location.pathname, location.search, location.state, navigate]);
 
   useEffect(() => {
     if (!attachmentPicker) return;
@@ -922,8 +942,10 @@ export function GroupsManager() {
     void loadThreads();
   }, [user?.id]);
 
+  const conversationVisible = !embedded || mobileThreadOpen;
+
   useEffect(() => {
-    if (!selectedGroupId || !user) {
+    if (!conversationVisible || !selectedGroupId || !user) {
       setMessages([]);
       setMembers([]);
       setSavedAttachmentMessageIds(new Set());
@@ -965,10 +987,10 @@ export function GroupsManager() {
     return () => {
       cancelled = true;
     };
-  }, [selectedGroupId, user?.id]);
+  }, [conversationVisible, selectedGroupId, user?.id]);
 
   useEffect(() => {
-    if (!selectedGroupId || !user) return;
+    if (!conversationVisible || !selectedGroupId || !user) return;
 
     const channel = supabase
       .channel(`group-messages:${selectedGroupId}`)
@@ -1009,7 +1031,7 @@ export function GroupsManager() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [selectedGroupId, user?.id]);
+  }, [conversationVisible, selectedGroupId, user?.id]);
 
   useLayoutEffect(() => {
     shouldScrollToLatestRef.current = true;
@@ -1059,7 +1081,7 @@ export function GroupsManager() {
   }
 
   function startMessageTouch(message: GroupMessage, event: ReactTouchEvent<HTMLDivElement>) {
-    if (event.touches.length !== 1 || !window.matchMedia("(max-width: 1023px)").matches) return;
+    if (event.touches.length !== 1 || (!embedded && !window.matchMedia("(max-width: 1023px)").matches)) return;
 
     const touch = event.touches[0];
     swipeReplyGestureRef.current = {
@@ -1297,7 +1319,7 @@ export function GroupsManager() {
         {attachmentPicker && (
           <div
             ref={attachmentPickerRef}
-            className="absolute right-3 bottom-full left-3 z-40 mb-2 flex overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-[var(--shadow-popover)] sm:left-auto sm:w-[40rem]"
+            data-side="top" className="rj-menu-motion absolute right-3 bottom-full left-3 z-40 mb-2 flex overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-[var(--shadow-popover)] sm:left-auto sm:w-[40rem]"
             style={{ height: `min(${attachmentPickerHeight}px, calc(100dvh - 9rem))` }}
             onPointerDown={(event) => event.stopPropagation()}
           >
@@ -1805,7 +1827,7 @@ export function GroupsManager() {
       const matchingAuthor = authorRecords.find(
         (author) => author.id === attachment.author.id || author.name.trim().toLocaleLowerCase() === attachment.author.name.trim().toLocaleLowerCase(),
       );
-      return matchingAuthor ? `/authors/${encodeURIComponent(matchingAuthor.id)}` : "/authors";
+      return matchingAuthor ? `/authors/${encodeURIComponent(matchingAuthor.id)}` : libraryAuthorFiltersPath;
     }
 
     if (attachment.type === "series") {
@@ -1817,17 +1839,17 @@ export function GroupsManager() {
 
     if (attachment.note.source_type === "book") {
       const matchingBook = books.find((book) => book.id === attachment.note.source_id);
-      return matchingBook ? `/books/${matchingBook.id}/journal` : "/library";
+      return matchingBook ? bookJournalHref(matchingBook.id) : "/library";
     }
 
     if (attachment.note.source_type === "series") {
       const matchingSeries = librarySeries.find((series) => series.id === attachment.note.source_id);
-      return matchingSeries ? `/series/${matchingSeries.id}/journal` : "/library/series";
+      return matchingSeries ? entityJournalHref("series", matchingSeries.id) : "/library/series";
     }
 
     if (attachment.note.source_type === "author") {
       const matchingAuthor = authorRecords.find((author) => author.id === attachment.note.source_id);
-      return matchingAuthor ? `/authors/${encodeURIComponent(matchingAuthor.id)}/journal` : "/authors";
+      return matchingAuthor ? entityJournalHref("author", matchingAuthor.id) : libraryAuthorFiltersPath;
     }
 
     return "/library";
@@ -1839,10 +1861,10 @@ export function GroupsManager() {
 
     const messageId = noteImportMessage.id;
     const libraryHref = noteImportTargetKind === "book"
-      ? `/books/${noteImportTargetId}/journal`
+      ? bookJournalHref(noteImportTargetId)
       : noteImportTargetKind === "series"
-        ? `/series/${noteImportTargetId}/journal`
-        : `/authors/${encodeURIComponent(noteImportTargetId)}/journal`;
+        ? entityJournalHref("series", noteImportTargetId)
+        : entityJournalHref("author", noteImportTargetId);
     setAttachmentImporting(messageId, true);
 
     setSaving(true);
@@ -1938,6 +1960,51 @@ export function GroupsManager() {
     await removeMessage(action.messageId);
   }
 
+  const query = conversationQuery.trim().toLocaleLowerCase();
+  const visibleThreads = query ? threads.filter((thread) => [
+    thread.title,
+    ...thread.members.filter((member) => member.user_id !== user?.id).flatMap(({ profile }) => [
+      profile?.display_name,
+      profile?.username,
+    ]),
+  ].some((name) => name?.toLocaleLowerCase().includes(query))) : threads;
+
+  const peopleQuery = !loading && visibleThreads.length === 0 && query.length >= 2 ? query : "";
+  useEffect(() => {
+    if (!peopleQuery) return;
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      void searchPublicProfiles(peopleQuery)
+        .then((results) => {
+          if (active) setPeopleSearch({
+            query: peopleQuery,
+            results: results.filter((profile) => profile.id !== user?.id && Boolean(profile.username?.trim())),
+          });
+        })
+        .catch(() => {
+          if (active) setPeopleSearch({ query: peopleQuery, results: [], failed: true });
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [peopleQuery, user?.id]);
+
+  const people = peopleSearch?.query === peopleQuery ? peopleSearch : undefined;
+
+  if (openedUser) {
+    return (
+      <div className="flex items-center gap-3 p-4">
+        <Button type="button" variant="ghost" size="icon" aria-label="Back to messages" onClick={() => setOpenedUser(null)}>
+          <ArrowLeft aria-hidden="true" />
+        </Button>
+        <AppHeading level={2}>{openedUser.username}</AppHeading>
+      </div>
+    );
+  }
+
   const actionMenuMessage = messageActionMenu
     ? messages.find((message) => message.id === messageActionMenu.messageId) ?? null
     : null;
@@ -1953,7 +2020,7 @@ export function GroupsManager() {
     : "/library";
 
   return (
-    <div className="overflow-hidden bg-background">
+    <div className={cn("overflow-hidden bg-background", embedded && "flex h-full min-h-0 flex-col")}>
       {(error || statusMessage) && (
         <div className="space-y-1 border-b px-4 py-3">
           {error && <p className="text-sm text-destructive">{error}</p>}
@@ -1963,7 +2030,7 @@ export function GroupsManager() {
 
       {messageActionMenu && actionMenuMessage && (
         <div
-          className="fixed z-50 w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-popover)]"
+          className="rj-menu-motion fixed z-50 w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-[var(--shadow-popover)]"
           style={{
             left: Math.min(messageActionMenu.x, window.innerWidth - 190),
             top: Math.min(messageActionMenu.y, window.innerHeight - 176),
@@ -2020,39 +2087,59 @@ export function GroupsManager() {
 
       <div
         ref={messagesLayoutRef}
-        className="grid h-[calc(100svh-8rem)] min-h-0 overflow-hidden lg:h-[calc(100svh-4rem)] lg:grid-cols-[var(--chat-list-width)_var(--panel-resize-handle-width)_minmax(0,1fr)]"
+        className={cn(
+          "grid min-h-0 overflow-hidden",
+          embedded ? "flex-1" : "h-[calc(100svh-var(--app-header-height)-var(--app-bottom-nav-space))] lg:grid-cols-[var(--chat-list-width)_var(--panel-resize-handle-width)_minmax(0,1fr)]",
+        )}
         style={{
           "--chat-list-width": `${panelWidths.chats}px`,
           "--panel-resize-handle-width": `${PANEL_RESIZE_HANDLE_WIDTH}px`,
         } as CSSProperties}
       >
-        <aside className={cn("min-h-0 min-w-0 border-r-0 bg-muted/20 lg:border-r", mobileThreadOpen && "hidden lg:flex", "flex-col")}>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            <div className="flex items-center justify-between gap-3 px-2 py-3">
-              <div>
-                <AppHeading level={4} as="h2">Chats</AppHeading>
-                <HeadingDescription className="text-xs">
-                  {loading ? <LoadingIndicator variant="inline" label="Loading chats…" /> : `${threads.length} conversation${threads.length === 1 ? "" : "s"}`}
-                </HeadingDescription>
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                aria-label="Add chat"
-                onClick={() => setAddChatOpen(true)}
-              >
-                <MessageCirclePlus className="h-5 w-5" />
-              </Button>
+        <aside className={cn("min-h-0 min-w-0 border-r-0 bg-muted/20 flex-col", !embedded && "lg:border-r", mobileThreadOpen ? embedded ? "hidden" : "hidden lg:flex" : "flex")}>
+          <div className="flex shrink-0 items-center gap-2 p-2">
+            <div className="min-w-0 flex-1">
+              <SearchPickerInput
+                aria-label="Search conversations"
+                placeholder="Search conversations"
+                value={conversationQuery}
+                onChange={(event) => setConversationQuery(event.target.value)}
+                className="h-10 rounded-full"
+              />
             </div>
-
-            {threads.length === 0 && !loading ? (
-              <p className="px-2 py-6 text-sm text-muted-foreground">
-                Add a chat to start a conversation.
-              </p>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {loading ? (
+              <LoadingIndicator variant="inline" label="Loading conversations…" />
+            ) : peopleQuery && !people ? (
+              <LoadingIndicator variant="inline" label="Searching for users…" />
+            ) : visibleThreads.length === 0 ? (
+              people?.results.length ? (
+                <ul aria-label="Users" className="space-y-1">
+                  {people.results.map((profile) => (
+                    <li key={profile.id}>
+                      <Button type="button" variant="ghost" className="h-auto min-h-11 w-full justify-start gap-3 py-2"
+                        onClick={() => {
+                          if (onOpenUser) onOpenUser(profile, conversationQuery);
+                          else setOpenedUser(profile);
+                        }}>
+                        <MessageAvatar profile={profile} fallback={profile.username ?? ""} />
+                        <span className="min-w-0 truncate">{profile.username}</span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="px-2 py-6 text-sm text-muted-foreground" role="status">
+                  {people?.failed ? "Could not search for users. Try another search."
+                    : peopleQuery ? "No conversations or users match your search."
+                    : query ? "No conversations match your search."
+                    : "No conversations yet."}
+                </p>
+              )
             ) : (
               <div className="space-y-1">
-                {threads.map((thread) => (
+                {visibleThreads.map((thread) => (
                   <button
                     key={thread.group.id}
                     type="button"
@@ -2106,17 +2193,18 @@ export function GroupsManager() {
           </div>
         </aside>
 
-        {renderPanelResizeHandle("chats")}
+        {!embedded && renderPanelResizeHandle("chats")}
 
-        <section className={cn("min-h-0 min-w-0", !mobileThreadOpen && "hidden lg:block")}>
+        <section className={cn("min-h-0 min-w-0", !mobileThreadOpen && (embedded ? "hidden" : "hidden lg:block"))}>
           {selectedThread ? (
             <div className="relative grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)_auto]">
               <div className="relative flex min-h-16 items-center border-b bg-background px-3 sm:px-4">
-                <div className="absolute inset-y-0 left-3 flex items-center lg:hidden">
+                <div className={cn("absolute inset-y-0 left-3 flex items-center", !embedded && "lg:hidden")}>
                   <Button
                     type="button"
                     size="icon"
                     variant="ghost"
+                    aria-label="Back to chats"
                     onClick={() => setMobileThreadOpen(false)}
                   >
                     <ArrowLeft className="h-4 w-4" />
@@ -2175,7 +2263,7 @@ export function GroupsManager() {
                             {isGroupChat && !mine && <MessageAvatar profile={senderProfile} fallback={message.sender_id} />}
                             {canUseActions && swipeReplyMessageId === message.id && (
                               <div
-                                className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-primary lg:hidden"
+                                className={cn("pointer-events-none absolute inset-y-0 right-3 flex items-center text-primary", !embedded && "lg:hidden")}
                                 aria-hidden="true"
                               >
                                 <Reply className="h-5 w-5" />
@@ -2399,7 +2487,7 @@ export function GroupsManager() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add journal entry to library</DialogTitle>
-            <DialogDescription>Choose where this shared entry should be saved.</DialogDescription>
+            <DialogDescription className="sr-only">Choose where this shared entry should be saved.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2">
@@ -2441,14 +2529,6 @@ export function GroupsManager() {
         </DialogContent>
       </Dialog>
 
-      <AddChatDialog
-        open={addChatOpen}
-        onOpenChange={setAddChatOpen}
-        onCreated={(groupId) => {
-          void loadThreads(groupId);
-          setMobileThreadOpen(true);
-        }}
-      />
     </div>
   );
 }

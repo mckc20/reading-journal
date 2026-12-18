@@ -1,13 +1,14 @@
 import { Search, Unlink } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { fetchAllJournalEntriesForLinking, journalEntryLinkTarget } from "@/lib/journalEntryLookup";
 import type { JournalLinkTarget } from "@/lib/journalLinks";
 import { cn } from "@/lib/utils";
 
 interface JournalEntryLinkPickerProps {
   open: boolean;
-  targets: JournalLinkTarget[];
+  targets?: JournalLinkTarget[];
   trigger: ReactNode;
   className?: string;
   canRemoveLink?: boolean;
@@ -32,11 +33,14 @@ export default function JournalEntryLinkPicker({
 }: JournalEntryLinkPickerProps) {
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const [loadedTargets, setLoadedTargets] = useState<JournalLinkTarget[] | "error" | null>(null);
+  const availableTargets = targets ?? loadedTargets;
   const filteredTargets = useMemo(() => {
+    if (!availableTargets || availableTargets === "error") return [];
     const normalizedQuery = query.trim().toLocaleLowerCase();
-    if (!normalizedQuery) return targets;
-    return targets.filter((target) => searchableText(target).includes(normalizedQuery));
-  }, [query, targets]);
+    if (!normalizedQuery) return availableTargets;
+    return availableTargets.filter((target) => searchableText(target).includes(normalizedQuery));
+  }, [query, availableTargets]);
 
   useEffect(() => {
     if (!open) {
@@ -44,9 +48,29 @@ export default function JournalEntryLinkPicker({
       return;
     }
 
-    window.requestAnimationFrame(() => searchRef.current?.focus());
-
+    const frame = window.requestAnimationFrame(() => searchRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || targets) {
+      setLoadedTargets(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetchAllJournalEntriesForLinking()
+      .then((entries) => {
+        if (!cancelled) {
+          setLoadedTargets(entries.map(journalEntryLinkTarget).filter((target) => target !== null));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadedTargets("error");
+      });
+
+    return () => { cancelled = true; };
+  }, [open, targets]);
 
   return (
     <div className={cn("relative", className)}>
@@ -54,8 +78,7 @@ export default function JournalEntryLinkPicker({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <div className="space-y-1">
-            <DialogTitle>Insert journal entry link</DialogTitle>
-            <DialogDescription>Choose an entry from your journal.</DialogDescription>
+            <DialogTitle info="Choose an entry from your journal.">Insert journal entry link</DialogTitle>
           </div>
           {canRemoveLink && (
             <button
@@ -75,6 +98,7 @@ export default function JournalEntryLinkPicker({
             <Input
               ref={searchRef}
               value={query}
+              aria-label="Search entries"
               placeholder="Search entries"
               className="h-8 pl-8 text-sm"
               onChange={(event) => setQuery(event.target.value)}
@@ -97,7 +121,13 @@ export default function JournalEntryLinkPicker({
                 </button>
               ))
             ) : (
-              <p className="px-2.5 py-3 text-sm text-muted-foreground">No entries found.</p>
+              <p role="status" className="px-2.5 py-3 text-sm text-muted-foreground">
+                {availableTargets === null
+                  ? "Loading entries…"
+                  : availableTargets === "error"
+                    ? "Could not load journal entries. Reopen the picker to try again."
+                    : "No entries found."}
+              </p>
             )}
           </div>
         </DialogContent>

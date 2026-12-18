@@ -1,7 +1,7 @@
 import LoadingIndicator from "@/components/LoadingIndicator";
 import { useCallback, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Heart } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Heart } from 'lucide-react';
 import { AppHeading } from '@/components/design';
 import { Button } from '@/components/ui/button';
 import ReportBooks from '@/components/wrap-ups/ReportBooks';
@@ -33,12 +33,10 @@ const dateLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateSt
   month: 'short', day: 'numeric', timeZone: 'UTC',
 });
 
-export default function WrapUpDetails({ sliding = false, selectedMonth }: {
-  sliding?: boolean;
-  selectedMonth?: string;
+export default function WrapUpDetails({ monthKey, onSelectMonth }: {
+  monthKey: string;
+  onSelectMonth?: (month: string) => void;
 }) {
-  const params = useParams();
-  const monthKey = selectedMonth ?? params.monthKey ?? '';
   const valid = /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)
     && monthKey >= '0001-02' && monthKey <= '9998-12';
   const load = useCallback((signal: AbortSignal) => valid
@@ -49,12 +47,6 @@ export default function WrapUpDetails({ sliding = false, selectedMonth }: {
 
   return (
     <div className="w-full space-y-6">
-      {!sliding && <Link
-        to="/wrap-ups"
-        className="inline-flex items-center gap-2 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />All wrap-ups
-      </Link>}
       {loading && (
         <LoadingIndicator label="Loading your wrap-up…" className="min-h-64" />
       )}
@@ -67,9 +59,6 @@ export default function WrapUpDetails({ sliding = false, selectedMonth }: {
       )}
       {report && data && (
         <>
-          {!sliding && <AppHeading level={2} className="text-3xl sm:text-5xl text-center">
-            {monthLabel(report.period.key)}
-          </AppHeading>}
           <header className="space-y-6 rounded-2xl bg-gradient-to-br from-primary/20 via-primary/5 to-background p-6 sm:p-10">
             <dl className="grid grid-cols-2 gap-6">
               {metrics.map(metric => {
@@ -140,6 +129,10 @@ export default function WrapUpDetails({ sliding = false, selectedMonth }: {
 
           <StorySection title={<>Compared with <Link
             to={`/wrap-ups/${report.previousMonth.period.key}`}
+            onClick={onSelectMonth && (event => {
+              event.preventDefault();
+              onSelectMonth(report.previousMonth.period.key);
+            })}
             className="rounded-sm underline underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >{monthLabel(report.previousMonth.period.key)}</Link></>}>
             <dl className="grid grid-cols-2 gap-6">

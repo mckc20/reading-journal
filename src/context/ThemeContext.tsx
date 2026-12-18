@@ -3,21 +3,27 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
+import { isDarkOnlyColorTheme, parseColorTheme, type ColorTheme } from "@/lib/colorThemes";
+import type { SettingsTheme } from "@/types";
 
-export type Theme = "light" | "dark" | "system";
+export type Theme = SettingsTheme;
+type ThemePreferences = { theme: Theme; color_theme: ColorTheme };
 type ResolvedTheme = "light" | "dark";
 
 const THEME_STORAGE_KEY = "reading-journal-theme";
+const COLOR_THEME_STORAGE_KEY = "reading-journal-color-theme";
 const SYSTEM_THEME_QUERY = "(prefers-color-scheme: dark)";
 
 interface ThemeContextValue {
   theme: Theme;
   resolvedTheme: ResolvedTheme;
-  setTheme: (theme: Theme) => void;
+  setAppearance: (preferences: Partial<ThemePreferences>) => void;
+  previewAppearance: (preferences: Partial<ThemePreferences> | null) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -41,17 +47,26 @@ function getStoredTheme(): Theme {
   }
 }
 
-function applyThemeToDocument(theme: ResolvedTheme) {
+function applyThemeToDocument(theme: ResolvedTheme, colorTheme: ColorTheme) {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
+  root.dataset.colorTheme = colorTheme;
+  root.dataset.colorMode = theme;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => getStoredTheme());
+  const [{ theme, color_theme: colorTheme }, setPreferences] = useState<ThemePreferences>(() => ({
+    theme: getStoredTheme(),
+    color_theme: parseColorTheme(document.documentElement.dataset.colorTheme),
+  }));
+  const [preview, previewAppearance] = useState<Partial<ThemePreferences> | null>(null);
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
 
-  const resolvedTheme = theme === "system" ? systemTheme : theme;
+  const activeColorTheme = preview?.color_theme ?? colorTheme;
+  const mode = preview?.theme ?? theme;
+  const preferredTheme = mode === "system" ? systemTheme : mode;
+  const resolvedTheme = isDarkOnlyColorTheme(activeColorTheme) ? "dark" : preferredTheme;
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(SYSTEM_THEME_QUERY);
@@ -67,29 +82,35 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
-    applyThemeToDocument(resolvedTheme);
-  }, [resolvedTheme]);
+  useLayoutEffect(() => {
+    applyThemeToDocument(resolvedTheme, activeColorTheme);
+  }, [resolvedTheme, activeColorTheme]);
 
   useEffect(() => {
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      window.localStorage.setItem(COLOR_THEME_STORAGE_KEY, colorTheme);
     } catch {
       return;
     }
-  }, [theme]);
+  }, [theme, colorTheme]);
 
-  const setThemeValue = useCallback((nextTheme: Theme) => {
-    setTheme(nextTheme);
+  const setAppearance = useCallback((update: Partial<ThemePreferences>) => {
+    previewAppearance(null);
+    setPreferences((current) => ({
+      theme: update.theme ?? current.theme,
+      color_theme: update.color_theme ?? current.color_theme,
+    }));
   }, []);
 
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
       resolvedTheme,
-      setTheme: setThemeValue,
+      setAppearance,
+      previewAppearance,
     }),
-    [theme, resolvedTheme, setThemeValue]
+    [theme, resolvedTheme, setAppearance]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
