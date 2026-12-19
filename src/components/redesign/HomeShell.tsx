@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Bell, Book, BookPlus, Compass, Feather, Home, LibraryBig, NotebookPen, Plus, UserRound, Layers, type LucideIcon } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { Button } from '@/components/ui/button';
-import logo from '@/assets/rj-logo-transparent.png';
+import ReadingJournalLogo from '@/components/ReadingJournalLogo';
 
 export type HomeDestination = 'Home' | 'Library' | 'Journal' | 'Insights' | 'Profile';
 export type CreateDestination = 'book' | 'entry' | 'series' | 'collection';
@@ -112,7 +112,7 @@ export function HomeShell({ children, onNavigate, onCreate, onNotifications, nav
   return <div className="rj-home-shell">
     <a className="rj-skip-link" href="#redesign-home-content">Skip to content</a>
     <header className="rj-app-header">
-      <button className="rj-brand" onClick={() => onNavigate('Home')} aria-label="Reading Journal home"><img src={logo} alt="" /><span>Reading Journal</span></button>
+      <button className="rj-brand" onClick={() => onNavigate('Home')} aria-label="Reading Journal home"><ReadingJournalLogo className="size-11" /><span>Reading Journal</span></button>
       {navigationPlacement === 'responsive' && navigation}
       <div className="rj-header-actions"><Button variant="ghost" size="icon-lg" onClick={onNotifications} aria-label="Notifications"><Bell /></Button></div>
     </header>

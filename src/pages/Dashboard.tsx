@@ -1,4 +1,4 @@
-import readingJournalLogo from "@/assets/rj-logo-transparent.png";
+import ReadingJournalLogo from "@/components/ReadingJournalLogo";
 import { PageHeader } from "@/components/design/PageHeader";
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -162,7 +162,7 @@ export default function Dashboard() {
   return (
     <div ref={homeRef} tabIndex={-1} className="rj-app-home">
       <PageHeader headingClassName="text-lg" title={<span className="inline-flex items-center gap-2">
-        <img src={readingJournalLogo} alt="" className="size-8 shrink-0 object-contain" />
+        <ReadingJournalLogo className="size-8" />
         <span>Reading Journal</span>
       </span>} />
       {currentlyReading.length > 0 ? (

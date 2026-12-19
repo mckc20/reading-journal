@@ -9,7 +9,7 @@ import {
   Feather,
   type LucideIcon,
 } from "lucide-react";
-import readingJournalLogo from "@/assets/rj-logo-transparent.png";
+import ReadingJournalLogo from "@/components/ReadingJournalLogo";
 import { addMenuOptions, CreateLauncher, type CreateDestination } from "@/components/redesign/HomeShell";
 import "@/components/redesign/redesign.css";
 import "@/components/redesign/app-theme.css";
@@ -466,7 +466,7 @@ function AppHeader({ pathname, addLauncher, useNativePageTransition }: {
       <header className="rj-app-header">
         {pathname === "/messages" && <h1 className="rj-display text-[2.125rem] leading-[1.15]">Messages</h1>}
         {!isLibrary && !usesPageHeader && pathname !== "/messages" && <Link to="/" viewTransition={transitionTo("/")} className="rj-brand" aria-label="Reading Journal home">
-          <img src={readingJournalLogo} alt="" />
+          <ReadingJournalLogo className="size-11" />
           <span>Reading Journal</span>
         </Link>}
         <nav className="rj-navigation rj-tab-track" aria-label="Primary navigation">

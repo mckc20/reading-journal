@@ -57,7 +57,6 @@
   margin-inline: max(16px, calc((100% - 1160px) / 2));
 }
 .rj-app .rj-brand { min-width: 0; gap: 8px; }
-.rj-app .rj-brand img { flex-shrink: 0; }
 .rj-app .rj-brand span { line-height: 1.2; }
 .rj-app .rj-header-actions [data-slot='button'] { width: 44px; height: 44px; }
 .rj-app .rj-navigation { bottom: calc(12px + env(safe-area-inset-bottom)); }

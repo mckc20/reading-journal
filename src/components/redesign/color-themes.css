@@ -204,6 +204,27 @@
   --rj-rose: #98536F;
 }
 
+[data-color-theme="current"] :is(.rj-goal-card, .rj-plan-card) {
+  --rj-commitment-tint: #000;
+  --rj-commitment-band: #0000001f;
+  --rj-commitment-tint-amount: 0%;
+  --rj-commitment-completed-tint: 22%;
+  color: #fff;
+}
+
+[data-color-theme="current"] :is(.rj-goal-card, .rj-plan-card)[data-completed] {
+  --rj-commitment-tint-amount: var(--rj-commitment-completed-tint);
+}
+
+[data-color-theme="current"] .rj-goal-card {
+  --rj-commitment-surface: var(--rj-rose);
+  --rj-light-yellow: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+[data-color-theme="current"] .rj-plan-card {
+  --rj-commitment-surface: #757764;
+}
+
 [data-color-theme="current"] .rj-quick-progress {
   color: var(--rj-gold-foreground);
 }

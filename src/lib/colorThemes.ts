@@ -1,5 +1,5 @@
 export const colorThemes = [
-  { value: "current", label: "Current App Theme", darkOnly: false },
+  { value: "current", label: "Dusty Rose", darkOnly: false },
   { value: "cozy-library", label: "Cozy Library", darkOnly: false },
   { value: "dark-academia", label: "Dark Academia", darkOnly: true },
   { value: "bloom", label: "Bloom", darkOnly: false },
